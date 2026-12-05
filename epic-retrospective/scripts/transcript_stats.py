@@ -2,13 +2,15 @@
 """エージェントの会話の記録から、利用者の発言、止まっていた時間、エラーを取り出す。
 
 使い方:
-  transcript_stats.py <記録.jsonl> [--from "2026-11-19 15:00"] [--to "2026-11-20 08:00"]
-                      [--gap-minutes 20] [--utc-offset 9] [--all]
+  transcript_stats.py <記録.jsonl> [--from "YYYY-MM-DD HH:MM"] [--to "YYYY-MM-DD HH:MM"]
+                      [--gap-minutes 20] [--utc-offset 9] [--notice 正規表現] [--strip-tag タグ名] [--all]
 
 - 記録の形（行ごとに step_index と created_at を持つ形、timestamp と message を持つ形）は自動で見分ける。
-- 時刻は --utc-offset の時差（既定は日本時間の 9）で表示する。--from と --to も同じ時差で書く。
+- 時刻は --utc-offset の時差（省くと、このコンピューターの時差）で表示する。--from と --to も同じ時差で書く。
+  記録の時刻に時差が無いときは UTC として読む。
 - 発言の種類は語による下書きである。1通ずつ読んで直す（references/classification.md）。
 - --all を付けると、通知（PR の更新、サブエージェントの完了）も一覧に出す。
+- --notice は通知と見なす発言の先頭の正規表現、--strip-tag は発言から取り除く前置きのタグ名。どちらも複数回渡せ、既定に足される。
 """
 import argparse
 import collections
@@ -18,35 +20,50 @@ import pathlib
 import re
 import sys
 
-LOCAL = datetime.timezone(datetime.timedelta(hours=9))
+LOCAL = datetime.datetime.now().astimezone().tzinfo
+FORMAT_PROBE_ROWS = 20
 
 STATUS = re.compile(r"状況|どうなって|どう？|動いて|うごいて|とまっ|止まっ|やり取りできます|今は")
 DOUBT = re.compile(r"ほんと|ちゃんと|したの？|されてますか|やった？|本当に")
-MEANING = re.compile(r"ってなに|って何|なんだっけ|なんでしょうか|どういう|どれですか|何をみれば|具体的に|わかりません|日本語で")
+MEANING = re.compile(r"ってなに|って何|なんだっけ|なんでしょうか|どういう|どれですか|何をみれば|具体的に|わかりません")
 ACK = re.compile(r"^(はい|OK|ＯＫ|了解|おねがい|お願いします|案[A-Z]で)[。、！\s]*.{0,12}$", re.I)
-NOTICE = re.compile(r"^(Delegated task|Update on pull request|Context handoff|<task-notification|<local-command|This session is being continued|\[Request interrupted)")
+NOTICE_PATTERNS = [
+    r"Delegated task",
+    r"Update on pull request",
+    r"Context handoff",
+    r"<task-notification",
+    r"<local-command",
+    r"This session is being continued",
+    r"\[Request interrupted",
+]
+STRIP_TAGS = [r"[A-Za-z0-9_-]+_instructions", "runtime_info", "ADDITIONAL_METADATA", "system-reminder"]
+NOTICE = re.compile("^(" + "|".join(NOTICE_PATTERNS) + ")")
 
 
 def to_local(stamp):
-    return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(LOCAL)
+    when = datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.timezone.utc)
+    return when.astimezone(LOCAL)
 
 
 def clean(text):
     inner = re.search(r"<user_request>(.*?)</user_request>", text, flags=re.S)
     if inner:
         text = inner.group(1)
-    text = re.sub(r"<t3_code_instructions>.*?</t3_code_instructions>", "", text, flags=re.S)
-    text = re.sub(r"<runtime_info>.*?</runtime_info>", "", text, flags=re.S)
-    text = re.sub(r"<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>", "", text, flags=re.S)
-    text = re.sub(r"<system-reminder>.*?</system-reminder>", "", text, flags=re.S)
+    for tag in STRIP_TAGS:
+        text = re.sub(rf"<({tag})>.*?</\1>", "", text, flags=re.S)
     text = re.sub(r"</?(USER_REQUEST|user_request)>", "", text)
-    text = re.sub(r"<t3_code_instructions>.*", "（前置きだけが残った発言。記録を直接読む）", text, flags=re.S)
+    for tag in STRIP_TAGS:
+        text = re.sub(rf"<{tag}>.*", "（前置きだけが残った発言。記録を直接読む）", text, flags=re.S)
     return re.sub(r"\s+", " ", text).strip()
 
 
 def read_step_log(rows):
     events = []
     for row in rows:
+        if not row.get("created_at"):
+            continue
         when = to_local(row["created_at"])
         if row["type"] == "USER_INPUT":
             events.append((when, "user", clean(row.get("content", ""))))
@@ -97,12 +114,17 @@ def main():
     parser.add_argument("--from", dest="start")
     parser.add_argument("--to", dest="end")
     parser.add_argument("--gap-minutes", type=float, default=20)
-    parser.add_argument("--utc-offset", type=float, default=9)
+    parser.add_argument("--utc-offset", type=float)
+    parser.add_argument("--notice", action="append", default=[])
+    parser.add_argument("--strip-tag", action="append", default=[])
     parser.add_argument("--all", action="store_true")
     args = parser.parse_args()
 
-    global LOCAL
-    LOCAL = datetime.timezone(datetime.timedelta(hours=args.utc_offset))
+    global LOCAL, NOTICE
+    if args.utc_offset is not None:
+        LOCAL = datetime.timezone(datetime.timedelta(hours=args.utc_offset))
+    NOTICE = re.compile("^(" + "|".join(NOTICE_PATTERNS + args.notice) + ")")
+    STRIP_TAGS.extend(re.escape(tag) for tag in args.strip_tag)
 
     path = pathlib.Path(args.file).expanduser()
     if not path.exists():
@@ -110,12 +132,15 @@ def main():
     rows = []
     for line in path.read_text(errors="replace").splitlines():
         try:
-            rows.append(json.loads(line))
+            row = json.loads(line)
         except json.JSONDecodeError:
             continue
+        if isinstance(row, dict):
+            rows.append(row)
     if not rows:
         sys.exit("読める行が無い")
-    events = read_step_log(rows) if "step_index" in rows[0] else read_message_log(rows)
+    is_step_log = any("step_index" in row for row in rows[:FORMAT_PROBE_ROWS])
+    events = read_step_log(rows) if is_step_log else read_message_log(rows)
 
     def bound(value):
         return datetime.datetime.strptime(value, "%Y-%m-%d %H:%M").replace(tzinfo=LOCAL) if value else None
@@ -133,7 +158,7 @@ def main():
     human = sum(n for kind, n in counts.items() if kind != "通知")
 
     print(f"# {path.name}")
-    print(f"期間: {events[0][0]:%Y-%m-%d %H:%M} 〜 {events[-1][0]:%Y-%m-%d %H:%M}（UTC{args.utc_offset:+g}）")
+    print(f"期間: {events[0][0]:%Y-%m-%d %H:%M} 〜 {events[-1][0]:%Y-%m-%d %H:%M}（UTC{events[0][0].utcoffset().total_seconds() / 3600:+g}）")
     print(f"\n## 利用者の発言の種類（下書き。通知を除く {human} 通）\n")
     print("| 種類 | 通 |\n| --- | --- |")
     for kind, n in counts.most_common():
