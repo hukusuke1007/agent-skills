@@ -127,7 +127,7 @@ def main():
 
     branch = git(repo, "branch", "--show-current")
     commit = git(repo, "rev-parse", "--short", "HEAD")
-    dirty = len(git(repo, "status", "--porcelain", "--untracked-files=no").splitlines())
+    dirty = len(git(repo, "status", "--porcelain").splitlines())
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     out = pathlib.Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
