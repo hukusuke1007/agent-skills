@@ -23,10 +23,10 @@ import sys
 LOCAL = datetime.datetime.now().astimezone().tzinfo
 FORMAT_PROBE_ROWS = 20
 
-STATUS = re.compile(r"状況|どうなって|どう？|動いて|うごいて|とまっ|止まっ|やり取りできます|今は")
+STATUS = re.compile(r"状況|どうなって|どう？|動いて|うごいて|とまっ|止まっ|やり取りできます|ってこと？")
 DOUBT = re.compile(r"ほんと|ちゃんと|したの？|されてますか|やった？|本当に")
-MEANING = re.compile(r"ってなに|って何|なんだっけ|なんでしょうか|どういう|どれですか|何をみれば|具体的に|わかりません")
-ACK = re.compile(r"^(はい|OK|ＯＫ|了解|おねがい|お願いします|案[A-Z]で)[。、！\s]*.{0,12}$", re.I)
+MEANING = re.compile(r"ってなに|って何|ってなん|なんだっけ|なんだった|どういう|どれですか|何をみれば|具体的に|わかりません")
+ACK = re.compile(r"^(はい|OK|ＯＫ|了解|おねがい|お願いします)[。、！\s]*.{0,12}$", re.I)
 NOTICE_PATTERNS = [
     r"Delegated task",
     r"Update on pull request",
