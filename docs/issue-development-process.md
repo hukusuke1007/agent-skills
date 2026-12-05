@@ -49,7 +49,7 @@ flowchart TD
 
 ## PR ごとの手順（issue-implementation）
 
-検査は CI と同じ範囲を `pr_check.py` で流す。`pr_gate.py` が push を許すのは、検査の一覧で `optional` でない検査と、`--require` で指定した検査（E2E を足す・直す PR の E2E など）が今のコミットで全部成功していて、作業ツリーにコミットしていない変更も追跡していないファイルも無いときだけである。対象のリポジトリの中に `tasks/` を置くときは、`.git/info/exclude` に足しておく。マージは利用者が行う。
+検査は CI と同じ範囲を `pr_check.py` で流す。`pr_gate.py` が push を許すのは、検査の一覧で `optional` でない検査と、`--require` で指定した検査（E2E を足す・直す PR の E2E など）が今のコミットで全部成功していて、流した任意の検査にも失敗や上限時間が無く、作業ツリーにコミットしていない変更も追跡していないファイルも無いときだけである。対象のリポジトリの中に `tasks/` を置くときは、`.git/info/exclude` に足しておく。マージは利用者が行う。
 
 ```mermaid
 sequenceDiagram
@@ -76,29 +76,29 @@ sequenceDiagram
 
 ## change-impact-detection を入れる場所
 
-`change-impact-detection` は1つの Issue の中の工程ではない。リポジトリ全体の履歴を調べ、「直し漏らすとテストが失敗する」状態を作る対応を見つける。見つけた対応は、それ自体を Issue にして、上の流れ（設計 → 実装 → 振り返り）で実装する。使う場面は次の3つである。
+`change-impact-detection` は1つの Issue の中の工程ではない。リポジトリ全体の履歴を調べ、「直し漏らすとテストが失敗する」状態を作る対応を見つける。見つけた対応は、それ自体を Issue にして、上の流れ（設計 → 実装 → 振り返り）で実装する。使う場面は次の3つである。履歴の集計で候補を出すので、コミットが少ないリポジトリでは組が出ないことがある（そのときは閾値を下げるか、手順5の「集計に出ないもの」から探す）。
 
 ```mermaid
 flowchart LR
-    CID["change-impact-detection<br/>履歴から直し漏れの候補を集計し<br/>いまのコードで確かめる"] --> Record["tasks/{リポジトリ}-change-impact-detection/README.md<br/>（対応するもの・決めていないもの・対応しないもの）"]
+    CID["change-impact-detection<br/>履歴から直し漏れの候補を集計し<br/>いまのコードで確かめる"] --> Record["tasks/{リポジトリ}-change-impact-detection/README.md<br/>（対応するもの・対応を決めていないもの・<br/>対応しないもの・テストでは検知できないもの）"]
     Record -- "1. 対応を Issue にする" --> Design["issue-design"]
     Record -. "2. 変えるファイルの組を参照する" .-> Design
     Design --> Impl["issue-implementation"]
     Impl --> Retro["epic-retrospective"]
-    Retro -- "3. 直し漏れの問題が出たら<br/>直す場所として使う" --> CID
+    Retro -- "3. 同じ組の直し漏れが<br/>繰り返したら" --> CID
 ```
 
 | 場面 | いつ | 何をするか |
 | --- | --- | --- |
 | 1. 対応を Issue にする | 新しい Epic に入る前、修正の PR が続いたとき、定期的な点検のとき | `change-impact-detection` で記録を作り、「対応するもの」を利用者が選んで Issue にする。その Issue は `issue-design` から始める |
-| 2. 設計で参照する | `issue-design` の「今の作りを確かめる」 | 記録があれば、変えるファイルと一緒に変わる組を読み、直す場所の一覧と「拒否の分岐とテスト」の表に漏れが無いかを確かめる |
-| 3. 振り返りから呼ぶ | `epic-retrospective` の「防げた工程と直す場所を決める」 | 問題が「横断の決定の漏れ」や、同じファイルの組の直し漏れのとき、文章の決まりを足す代わりに `change-impact-detection` で検知するテストを探す |
+| 2. 設計で参照する | `issue-design` の「今の作りを確かめる」 | 記録があれば、変えるファイルと一緒に変わる組を読み、変える場所の一覧と「拒否の分岐とテスト」の表に漏れが無いかを確かめる。記録が古いとき、記録に無い組のことは、`issue-design` の決まりどおり扱う |
+| 3. 振り返りから呼ぶ | `epic-retrospective` の「防げた工程と直す場所を決める」 | 横断の決定の漏れは、まず守られていない箇所が0件であることを調べるテストで防ぐ。そのうち同じファイルの組の直し漏れが繰り返すときに、文章の決まりを足す代わりに `change-impact-detection` で検知するテストを探す |
 
 ## 成果物と、それを読むスキル
 
 | 成果物 | 置き場所 | 作るスキル | 読むスキル |
 | --- | --- | --- | --- |
-| 設計書 | `tasks/{リポジトリ}-{Epic番号}/{リポジトリ}-{Issue番号}/README.md` | `issue-design` | `issue-implementation`、`epic-retrospective` |
+| 設計書 | `tasks/{リポジトリ}-{Epic番号}/{リポジトリ}-{Issue番号}/README.md`（Epic に属さない Issue は `tasks/{リポジトリ}-{Issue番号}/README.md`） | `issue-design` | `issue-implementation`、`epic-retrospective` |
 | 調べた内容の詳細 `investigation.md` | 設計書と同じ場所 | `issue-design`（設計書から移すものが出たとき） | `issue-design` |
 | 動作確認チェックリスト | 設計書と同じ場所 | `issue-design`（実装の後に `issue-implementation` が埋める） | `issue-implementation`、`epic-retrospective` |
 | 進み具合 `PROGRESS.md` | 設計書と同じ場所 | `issue-implementation` | `epic-retrospective` |
@@ -107,7 +107,7 @@ flowchart LR
 | 振り返りの記録 | 設計書と同じ場所の `{略称}-retrospective.md` | `epic-retrospective` | 次の回の `epic-retrospective` |
 | 指標の表 `feedback-loop.md` | Epic のディレクトリ | `epic-retrospective` | 次の回の `epic-retrospective` |
 | 試しの場面 `scenarios.md` | Epic のディレクトリ | `epic-retrospective` | 次の回の `epic-retrospective`（スキルや規則を直したときに全部の場面で試す） |
-| 直し漏れの調査の記録 | `tasks/{リポジトリ}-change-impact-detection/README.md` | `change-impact-detection` | `issue-design`（Issue にするとき、今の作りを確かめるとき）、`epic-retrospective` |
+| 直し漏れの調査の記録 | `tasks/{リポジトリ}-change-impact-detection/README.md` | `change-impact-detection` | `issue-design`（今の作りを確かめるとき）。Issue にする対応は利用者が選ぶ |
 
 ## 頼み方の例
 
