@@ -4,6 +4,20 @@
 
 [`change-impact-detection`](../change-impact-detection/SKILL.md) は、この流れの外側で、直し漏れをテストで検知する対応を Git 履歴から探す。どこで使うかは「change-impact-detection を入れる場所」の節に書いた。
 
+## 流れの概要
+
+段階だけを並べると次のとおりである。分岐と利用者が決めることは、次の「全体の流れ」に書いた。
+
+```mermaid
+flowchart LR
+    Issue["Issue"] --> Design["1. 設計<br/>issue-design"]
+    Design --> Impl["2. 実装<br/>issue-implementation<br/>（PR ごとに繰り返す）"]
+    Impl --> Verify["3. 動作確認<br/>issue-implementation<br/>（全部の PR のマージ後）"]
+    Verify --> Retro["4. 振り返り<br/>epic-retrospective"]
+    Retro -. "直したスキルと規則で" .-> Next["次の Issue"]
+    CID["change-impact-detection<br/>（直し漏れの候補を履歴から探す）"] -. "対応を Issue にする・<br/>設計で参照する" .-> Design
+```
+
 ## 全体の流れ
 
 ```mermaid
