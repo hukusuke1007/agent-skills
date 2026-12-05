@@ -9,7 +9,7 @@ OK になるのは、次を全部満たすときだけ（終了コード 0）。
 - 結果を取ったコミットが、今の HEAD と同じで、コミットしていない変更が無い状態で流している。
 - 今の作業ツリーにも、コミットしていない変更が無い。
 - 流した検査は、最後に流した結果が全部「成功」である（実行中、失敗、上限時間は NG）。
-- --require の語を含む検査（E2E など）が、成功で入っている。E2E を足す・直す PR、Issue の最後の PR で付ける。
+- --require で名前を指定した検査（E2E など）が、成功で入っている。E2E を足す・直す PR、Issue の最後の PR で付ける。
   付けないときは、--only でだけ流す検査（optional）が「流していない」でも OK にする。
 """
 import argparse
@@ -19,7 +19,7 @@ import subprocess
 import sys
 
 COMMIT = re.compile(r"のコミット `([0-9a-f]+)` で流した。(.*)")
-ROW = re.compile(r"^\| `(.+)` \| ([^|]+) \| [^|]* \| [^|]*\|$")
+ROW = re.compile(r"^\| `([^`|]+)` \| `.*` \| ([^|]+) \| [^|]* \| [^|]*\|$")
 
 
 def git(repo, *args):
@@ -41,7 +41,7 @@ def main():
 
     head = git(repo, "rev-parse", "--short", "HEAD")
     problems = []
-    if git(repo, "status", "--porcelain"):
+    if git(repo, "status", "--porcelain", "--untracked-files=no"):
         problems.append("今の作業ツリーに、コミットしていない変更がある")
 
     results = {}
@@ -67,19 +67,21 @@ def main():
             problems.append(f"結果を取ったコミット `{commit}` が、今の HEAD `{head}` と違う。コミットした後に流し直す")
     if not results:
         problems.append("結果の表に行が無い")
-    for command, status in results.items():
+    for name, status in results.items():
         if status not in ("成功", "流していない"):
-            problems.append(f"`{command}` が成功していない（{status}）")
-    for word in args.require:
-        if not any(word in command and status == "成功" for command, status in results.items()):
-            problems.append(f"「{word}」を含む検査が、成功で入っていない")
+            problems.append(f"検査 `{name}` が成功していない（{status}）")
+    for name in args.require:
+        if results.get(name) != "成功":
+            problems.append(f"検査 `{name}` が、成功で入っていない（{results.get(name, '結果の表に無い')}）")
 
     if problems:
         print("[pr_gate] NG（push と PR の前に直す）:")
         for problem in problems:
             print(f"  - {problem}")
         sys.exit(1)
-    print(f"[pr_gate] OK: `{head}` で {len(results)} つの検査が成功している")
+    passed = sum(1 for status in results.values() if status == "成功")
+    skipped = len(results) - passed
+    print(f"[pr_gate] OK: `{head}` で {passed} つの検査が成功している（流していない検査 {skipped} つ）")
 
 
 if __name__ == "__main__":

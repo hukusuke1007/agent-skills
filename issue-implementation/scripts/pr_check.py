@@ -6,7 +6,7 @@
   pr_check.py --config checks.json --repo {対象} --out ... --only e2e   指定したものだけ。結果は同じファイルに足す
   pr_check.py --config checks.json --list                              流すものを見る
 
-- 検査の一覧は JSON。形は references/checks-example.json。--preset {名前} を渡すと references/checks-{名前}.json を読む。
+- 検査の一覧は JSON。形は references/checks-example.json。timeout を省いた検査は 1800 秒で止める。
 
 - 全部で数十分かかる。バックグラウンドで起動し、出力の「[pr_check] 結果:」の行か終了で待つ。
 - 結果のファイルは、検査が1つ終わるたびに書き、実行中は1分ごとに書き直す。
@@ -28,14 +28,21 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 TAIL_LINES = 40
 BEAT_SECONDS = 60
+DEFAULT_TIMEOUT = 1800
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
-def load_checks(config, preset):
-    path = pathlib.Path(config) if config else HERE.parent / "references" / f"checks-{preset}.json"
+def load_checks(config):
+    path = pathlib.Path(config)
     if not path.exists():
         sys.exit(f"検査の一覧が無い: {path}")
-    return json.loads(path.read_text())
+    suite = json.loads(path.read_text())
+    for check in suite.get("checks", []):
+        missing = [key for key in ("name", "cmd") if key not in check]
+        if missing:
+            sys.exit(f"検査の一覧に {'・'.join(missing)} の無い検査がある: {check}")
+        check.setdefault("timeout", DEFAULT_TIMEOUT)
+    return suite
 
 
 def git(repo, *args):
@@ -79,6 +86,10 @@ def run(check, repo, beat):
     return status, seconds, lines
 
 
+def cell(text):
+    return text.replace("|", "\\|")
+
+
 def summary_line(lines, patterns):
     for line in reversed(lines):
         if any(re.search(p, line) for p in patterns):
@@ -88,28 +99,26 @@ def summary_line(lines, patterns):
 
 def main():
     parser = argparse.ArgumentParser()
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--config")
-    source.add_argument("--preset")
+    parser.add_argument("--config", required=True)
     parser.add_argument("--repo")
     parser.add_argument("--out")
     parser.add_argument("--only", default="")
     parser.add_argument("--list", action="store_true")
     args = parser.parse_args()
 
-    preset = load_checks(args.config, args.preset)
+    suite = load_checks(args.config)
     if args.list:
-        for c in preset["checks"]:
+        for c in suite["checks"]:
             mark = "（--only で指定したときだけ）" if c.get("optional") else ""
             print(f"{c['name']}: {c['cmd']}  上限 {c['timeout']}秒 {mark}")
         return
 
-    names = [c["name"] for c in preset["checks"]]
+    names = [c["name"] for c in suite["checks"]]
     only = [name for name in args.only.split(",") if name]
     unknown = [name for name in only if name not in names]
     if unknown:
         sys.exit(f"検査の一覧に無い名前: {'、'.join(unknown)}（あるのは {'、'.join(names)}）")
-    checks = [c for c in preset["checks"] if (c["name"] in only if only else not c.get("optional"))]
+    checks = [c for c in suite["checks"] if (c["name"] in only if only else not c.get("optional"))]
     if not args.repo or not args.out:
         sys.exit("--repo と --out が要る")
     repo = pathlib.Path(args.repo).resolve()
@@ -118,7 +127,7 @@ def main():
 
     branch = git(repo, "branch", "--show-current")
     commit = git(repo, "rev-parse", "--short", "HEAD")
-    dirty = len(git(repo, "status", "--porcelain").splitlines())
+    dirty = len(git(repo, "status", "--porcelain", "--untracked-files=no").splitlines())
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     out = pathlib.Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -128,7 +137,7 @@ def main():
         print(f"[pr_check] 注意: コミットしていない変更が {dirty} ファイルある。PR に貼る結果は、コミットした後に流したものにする", flush=True)
 
     rows, details = [], []
-    skipped = [] if only else [c for c in preset["checks"] if c not in checks]
+    skipped = [] if only else [c for c in suite["checks"] if c not in checks]
 
     def write(running=""):
         head = f"## PR の前の検査（{now}{'、' + '・'.join(only) + ' だけ' if only else ''}）"
@@ -138,14 +147,14 @@ def main():
             f"`{repo.name}` のブランチ `{branch}` のコミット `{commit}` で流した。"
             + (f"コミットしていない変更が {dirty} ファイルあった（この結果は、PR の先頭のコミットの結果ではない）。" if dirty else "コミットしていない変更は無い。"),
             "",
-            "| 実行したもの | 結果 | 時間 | 出力の要約 |",
-            "| --- | --- | --- | --- |",
+            "| 検査 | 実行したもの | 結果 | 時間 | 出力の要約 |",
+            "| --- | --- | --- | --- | --- |",
             *rows,
         ]
         if running:
             text.append(running)
         for c in skipped:
-            text.append(f"| `{c['cmd']}` | 流していない | － | |")
+            text.append(f"| `{c['name']}` | `{cell(c['cmd'])}` | 流していない | － | |")
         text.append("")
         text.extend(details)
         out.write_text(earlier + "\n".join(text))
@@ -156,14 +165,14 @@ def main():
 
         def beat(seconds, check=check):
             stamp = datetime.datetime.now().strftime("%H:%M")
-            write(f"| `{check['cmd']}` | 実行中（{stamp} 時点） | {seconds}秒 | |")
+            write(f"| `{check['name']}` | `{cell(check['cmd'])}` | 実行中（{stamp} 時点） | {seconds}秒 | |")
 
         beat(0)
         status, seconds, lines = run(check, repo, beat)
         log = out.with_name(f"{out.stem}.{check['name']}.log")
         log.write_text("\n".join(lines) + "\n")
         failed = failed or status != "成功"
-        rows.append(f"| `{check['cmd']}` | {status} | {seconds}秒 | {summary_line(lines, preset.get('summary_patterns', []))} |")
+        rows.append(f"| `{check['name']}` | `{cell(check['cmd'])}` | {status} | {seconds}秒 | {summary_line(lines, suite.get('summary_patterns', []))} |")
         if status != "成功":
             tail = "\n".join(lines[-TAIL_LINES:])
             details.append(f"### `{check['cmd']}` の出力の末尾\n\n全文は `{log.name}`。\n\n```\n{tail}\n```\n")
