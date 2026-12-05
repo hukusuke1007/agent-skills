@@ -13,7 +13,7 @@ flowchart TD
         D2 --> D3{"未決のことが残っている？"}
         D3 -- "残っている" --> D4["利用者が質問・決定する<br/>設計書に反映し、同じ種類の漏れを探す"]
         D4 --> D3
-        D3 -- "空" --> D5["事前の試し（未知の環境依存があるときだけ）<br/>設計のレビュー（別のエージェント）"]
+        D3 -- "空" --> D5["事前の試し（未知の環境依存があるときだけ）<br/>設計のレビュー（別のエージェント。利用者が不要としたら省く）"]
     end
 
     D5 --> G1{"設計を終える条件を満たす？"}
@@ -30,12 +30,13 @@ flowchart TD
         I5 -- "無い・次の Issue に回す" --> I6["PROGRESS.md と設計書を締める"]
     end
 
-    I6 --> R1
+    I6 -- "振り返りを不要と言われなければ" --> R1
 
     subgraph Retro["epic-retrospective（振り返り）"]
         R1["前回の改善が効いたかを確かめる"] --> R2["会話の記録を集計する<br/>（transcript_stats.py）"]
-        R2 --> R3["工程ごとの問題を1件1行にし<br/>最も早く防げた工程と直す場所を決める"]
-        R3 --> R4["利用者が入れる改善を決める"]
+        R2 --> R2b["記録の外の事実を集める<br/>（PROGRESS.md、レビュー結果、チェックリスト）"]
+        R2b --> R3["工程ごとの問題を1件1行にし<br/>最も早く防げた工程と直す場所を決める"]
+        R3 --> R4["利用者が入れる改善を決める<br/>（先に「直すところまで」と頼まれていれば待たない）"]
         R4 --> R5["スキル・規則・スクリプトを直し<br/>試しの場面で確かめる"]
         R5 --> R6["振り返りの記録と<br/>feedback-loop.md の指標に1行足す"]
     end
@@ -46,7 +47,7 @@ flowchart TD
 
 ## PR ごとの手順（issue-implementation）
 
-検査は CI と同じ範囲を `pr_check.py` で流し、その結果が今のコミットで全部成功しているときだけ、`pr_gate.py` が push を許す。マージは利用者が行う。
+検査は CI と同じ範囲を `pr_check.py` で流す。`pr_gate.py` が push を許すのは、検査の一覧で `optional` でない検査と、`--require` で指定した検査（E2E を足す・直す PR の E2E など）が今のコミットで全部成功していて、作業ツリーにコミットしていない変更も追跡していないファイルも無いときだけである。対象のリポジトリの中に `tasks/` を置くときは、`.git/info/exclude` に足しておく。マージは利用者が行う。
 
 ```mermaid
 sequenceDiagram
@@ -63,8 +64,8 @@ sequenceDiagram
     Agent->>Agent: 高と中の指摘を確かめて直し、コミットする
     Agent->>Check: CI と同じ検査を全件流す（バックグラウンド）
     Check-->>Agent: pr-check-*.md（検査ごとの結果の表）
-    Agent->>Gate: 結果のファイルを渡す
-    Gate-->>Agent: OK（今のコミットで全部成功）／NG（理由の一覧）
+    Agent->>Gate: 検査の一覧と結果のファイルを渡す
+    Gate-->>Agent: OK（必須の検査が今のコミットで成功）／NG（理由の一覧）
     Agent->>Remote: OK のときだけ push して PR を出す
     Agent->>User: 報告（流した検査の表、流していないもの、決めてほしいこと）
     User->>Remote: レビューしてマージする
@@ -76,12 +77,14 @@ sequenceDiagram
 | 成果物 | 置き場所 | 作るスキル | 読むスキル |
 | --- | --- | --- | --- |
 | 設計書 | `tasks/{リポジトリ}-{Epic番号}/{リポジトリ}-{Issue番号}/README.md` | `issue-design` | `issue-implementation`、`epic-retrospective` |
+| 調べた内容の詳細 `investigation.md` | 設計書と同じ場所 | `issue-design`（設計書から移すものが出たとき） | `issue-design` |
 | 動作確認チェックリスト | 設計書と同じ場所 | `issue-design`（実装の後に `issue-implementation` が埋める） | `issue-implementation`、`epic-retrospective` |
 | 進み具合 `PROGRESS.md` | 設計書と同じ場所 | `issue-implementation` | `epic-retrospective` |
 | 検査の結果 `pr-check-{略称}-{n}.md` | 設計書と同じ場所 | `issue-implementation`（`pr_check.py`） | `issue-implementation`（`pr_gate.py`） |
-| レビュー結果 | `tasks/reviews/{リポジトリ}-{Issue番号}-{略称}/review.md` | `issue-design`、`issue-implementation` | `epic-retrospective` |
+| レビュー結果 | `tasks/reviews/{リポジトリ}-{Issue番号}-{PR の略称、設計のレビューは design}/review.md` | `issue-design`、`issue-implementation` | `epic-retrospective` |
 | 振り返りの記録 | 設計書と同じ場所の `{略称}-retrospective.md` | `epic-retrospective` | 次の回の `epic-retrospective` |
 | 指標の表 `feedback-loop.md` | Epic のディレクトリ | `epic-retrospective` | 次の回の `epic-retrospective` |
+| 試しの場面 `scenarios.md` | Epic のディレクトリ | `epic-retrospective` | 次の回の `epic-retrospective`（スキルや規則を直したときに全部の場面で試す） |
 
 ## 頼み方の例
 
@@ -93,5 +96,5 @@ sequenceDiagram
 | 次の PR へ | 「マージしたので次へ」 | `issue-implementation` |
 | 振り返る | 「この Issue の振り返りをして」 | `epic-retrospective` |
 
-`issue-design` と `issue-implementation` は、レビューの観点とひな形に `pr-review` を、実装の規則に `coding-rules` を使う（入っていなければ使わずに進める）。
+`issue-design` と `issue-implementation` は、レビューの観点とひな形に `pr-review` を使う。`issue-implementation` は、実装の規則に `coding-rules` も使う。どちらも、入っていなければ使わずに進める。
 
