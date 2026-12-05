@@ -16,7 +16,7 @@ version: 1.0.0
 
 - パスは、作業を始めた Git リポジトリのルート（以下、ワークスペース）からの相対パスで書く。ワークスペースは、実装する対象のリポジトリそのものでも、対象を `repo/{リポジトリ}` に置いた別のリポジトリでもよい。以下の `{対象}` は、対象のリポジトリのチェックアウトのパスである。
 - プロジェクトに決まり（`AGENTS.md` / `CLAUDE.md`、`rules/`、文章の規範）があれば、このスキルより先にそれに従う。成果物の置き場所が決まっていれば、それを使う。
-- `tasks/` を対象のリポジトリの中に置くときは、未追跡のファイルとして扱い、実装のコミットに含めない。必要なら `.gitignore` に足す。
+- `tasks/` を対象のリポジトリの中に置くときは、未追跡のファイルとして扱い、実装のコミットに含めない。無視するなら `.git/info/exclude` に足す（`.gitignore` を変えると、それ自体がコミットしていない変更になる）。
 - Issue は、プロジェクトの Issue トラッカーから読む（GitHub は `gh issue view {番号} -R {owner}/{repo}`、GitLab は GitLab の MCP か `glab issue view`）。
 
 ## 成果物と置き場所
@@ -24,10 +24,10 @@ version: 1.0.0
 | 成果物 | パス | 作る時 |
 | --- | --- | --- |
 | 設計書 | `tasks/{リポジトリ}-{Epic番号}/{リポジトリ}-{Issue番号}/README.md` | 初版 |
-| 動作確認チェックリスト | 同じ場所の `test-checklist.md` | 初版 |
-| 調べた内容の詳細 | 同じ場所の `investigation.md` | 設計書から移すものが出た時 |
+| 動作確認チェックリスト | 設計書と同じ場所の `test-checklist.md` | 初版 |
+| 調べた内容の詳細 | 設計書と同じ場所の `investigation.md` | 設計書から移すものが出た時 |
 | 設計のレビュー | `tasks/reviews/{リポジトリ}-{Issue番号}-design/review.md` | 設計のレビューの時 |
-| 進み具合 | 同じ場所の `PROGRESS.md` | 実装に入った時（`issue-implementation` スキルで作る） |
+| 進み具合 | 設計書と同じ場所の `PROGRESS.md` | 実装に入った時（`issue-implementation` スキルで作る） |
 
 - Epic に属さない Issue は `tasks/{リポジトリ}-{Issue番号}/` に置く。
 - 章立ては `references/design-template.md` と `references/checklist-template.md` を正とする。先行する子 Issue の設計書の章立てには合わせない。
