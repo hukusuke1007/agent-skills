@@ -1,0 +1,97 @@
+# Issue 開発のプロセス（issue-design → issue-implementation → epic-retrospective）
+
+3つのスキル（[`issue-design`](../issue-design/SKILL.md)、[`issue-implementation`](../issue-implementation/SKILL.md)、[`epic-retrospective`](../epic-retrospective/SKILL.md)）は、1つの Issue（または Epic の子 Issue）を、設計、実装、振り返りの順に進めるためのものである。前のスキルの成果物を、次のスキルが読む。振り返りでスキルや規則を直し、次の子 Issue で同じ指標を比べる。
+
+## 全体の流れ
+
+```mermaid
+flowchart TD
+    Issue["Issue / Epic の子 Issue"] --> D1
+
+    subgraph Design["issue-design（設計）"]
+        D1["コードを読み、今の作りを確かめる<br/>変える箇所は呼び出し元まで全件挙げる"] --> D2["設計書 README.md と<br/>動作確認チェックリストを書く"]
+        D2 --> D3{"未決のことが残っている？"}
+        D3 -- "残っている" --> D4["利用者が質問・決定する<br/>設計書に反映し、同じ種類の漏れを探す"]
+        D4 --> D3
+        D3 -- "空" --> D5["事前の試し（未知の環境依存があるときだけ）<br/>設計のレビュー（別のエージェント）"]
+    end
+
+    D5 --> G1{"設計を終える条件を満たす？"}
+    G1 -- "満たさない" --> D4
+    G1 -- "満たす" --> I1
+
+    subgraph Impl["issue-implementation（実装）"]
+        I1["PROGRESS.md を作り<br/>作業の単位を PR の一覧に写す"] --> I2["PR ごとの手順<br/>（下の図）"]
+        I2 --> I3{"全部の PR がマージされた？"}
+        I3 -- "まだ" --> I2
+        I3 -- "された" --> I4["動作確認<br/>（実装とは別のモデルがチェックリストを埋める）"]
+        I4 --> I5{"不具合がある？"}
+        I5 -- "直す" --> I2
+        I5 -- "無い・次の Issue に回す" --> I6["PROGRESS.md と設計書を締める"]
+    end
+
+    I6 --> R1
+
+    subgraph Retro["epic-retrospective（振り返り）"]
+        R1["前回の改善が効いたかを確かめる"] --> R2["会話の記録を集計する<br/>（transcript_stats.py）"]
+        R2 --> R3["工程ごとの問題を1件1行にし<br/>最も早く防げた工程と直す場所を決める"]
+        R3 --> R4["利用者が入れる改善を決める"]
+        R4 --> R5["スキル・規則・スクリプトを直し<br/>試しの場面で確かめる"]
+        R5 --> R6["振り返りの記録と<br/>feedback-loop.md の指標に1行足す"]
+    end
+
+    R6 -. "直したスキルと規則で" .-> Next["次の子 Issue"]
+    Next -.-> D1
+```
+
+## PR ごとの手順（issue-implementation）
+
+検査は CI と同じ範囲を `pr_check.py` で流し、その結果が今のコミットで全部成功しているときだけ、`pr_gate.py` が push を許す。マージは利用者が行う。
+
+```mermaid
+sequenceDiagram
+    actor User as 利用者
+    participant Agent as 実装するエージェント
+    participant Reviewer as レビューのエージェント
+    participant Check as pr_check.py
+    participant Gate as pr_gate.py
+    participant Remote as GitHub / GitLab
+
+    Agent->>Agent: ブランチを切り、実装し、変えた範囲のテストを流す
+    Agent->>Reviewer: コミットと狙いを渡す（自分の結論は渡さない）
+    Reviewer-->>Agent: 指摘（重要度、ファイルと行、根拠）
+    Agent->>Agent: 高と中の指摘を確かめて直し、コミットする
+    Agent->>Check: CI と同じ検査を全件流す（バックグラウンド）
+    Check-->>Agent: pr-check-*.md（検査ごとの結果の表）
+    Agent->>Gate: 結果のファイルを渡す
+    Gate-->>Agent: OK（今のコミットで全部成功）／NG（理由の一覧）
+    Agent->>Remote: OK のときだけ push して PR を出す
+    Agent->>User: 報告（流した検査の表、流していないもの、決めてほしいこと）
+    User->>Remote: レビューしてマージする
+    User->>Agent: 「マージしたので次へ」
+```
+
+## 成果物と、それを読むスキル
+
+| 成果物 | 置き場所 | 作るスキル | 読むスキル |
+| --- | --- | --- | --- |
+| 設計書 | `tasks/{リポジトリ}-{Epic番号}/{リポジトリ}-{Issue番号}/README.md` | `issue-design` | `issue-implementation`、`epic-retrospective` |
+| 動作確認チェックリスト | 設計書と同じ場所 | `issue-design`（実装の後に `issue-implementation` が埋める） | `issue-implementation`、`epic-retrospective` |
+| 進み具合 `PROGRESS.md` | 設計書と同じ場所 | `issue-implementation` | `epic-retrospective` |
+| 検査の結果 `pr-check-{略称}-{n}.md` | 設計書と同じ場所 | `issue-implementation`（`pr_check.py`） | `issue-implementation`（`pr_gate.py`） |
+| レビュー結果 | `tasks/reviews/{リポジトリ}-{Issue番号}-{略称}/review.md` | `issue-design`、`issue-implementation` | `epic-retrospective` |
+| 振り返りの記録 | 設計書と同じ場所の `{略称}-retrospective.md` | `epic-retrospective` | 次の回の `epic-retrospective` |
+| 指標の表 `feedback-loop.md` | Epic のディレクトリ | `epic-retrospective` | 次の回の `epic-retrospective` |
+
+## 頼み方の例
+
+| 場面 | 頼み方 | 使われるスキル |
+| --- | --- | --- |
+| 着手する | 「#1234 の設計をして」 | `issue-design` |
+| 設計を詰める | 「Q2 は案 A で」「この場合はどうなる？」 | `issue-design` |
+| 実装に入る | 「設計が固まったので実装して」 | `issue-implementation` |
+| 次の PR へ | 「マージしたので次へ」 | `issue-implementation` |
+| 振り返る | 「この Issue の振り返りをして」 | `epic-retrospective` |
+
+`issue-design` と `issue-implementation` は、レビューの観点とひな形に `pr-review` を、実装の規則に `coding-rules` を使う（入っていなければ使わずに進める）。
+
