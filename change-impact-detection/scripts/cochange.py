@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Git 履歴から、修正の多いファイルと、別ディレクトリで一緒に変わるファイルの組を出す。
 
-作業ツリーは読まず、ブランチも切り替えない。`git log <ref>` と `git ls-tree <ref>` だけを使う。
+作業ツリーは読まず、ブランチも切り替えない。`git log <ref>`、`git ls-tree <ref>`、`git patch-id` だけを使う。
+同じ差分（patch-id が同じ）のコミットは、別のブランチへの取り込み直しとして1件に数える。
 """
 
 import argparse
@@ -13,28 +14,50 @@ import subprocess
 import sys
 
 DEFAULT_SKIP = (
-    r"(pnpm-lock|package-lock|npm-shrinkwrap|yarn\.lock|Cargo\.lock|poetry\.lock|Gemfile\.lock|go\.sum|"
-    r"\.md$|\.snap$|/__generated__/|/generated/|\.generated\.|(^|/)package\.json$|\.log$|"
+    r"(pnpm-lock\.yaml$|package-lock\.json$|npm-shrinkwrap\.json$|\.lock$|go\.sum$|"
+    r"\.md$|\.snap$|(^|/)(__generated__|generated)/|\.generated\.|\.g\.dart$|\.freezed\.dart$|"
+    r"\.pb\.go$|_pb2\.py$|\.min\.(js|css)$|(^|/)dist/|(^|/)package\.json$|\.log$|"
     r"^docs/|^design/|^vendor/|\.png$|\.jpe?g$|\.svg$)"
 )
-DEFAULT_TEST = r"(\.test\.|\.spec\.|_test\.|(^|/)test_|/tests?/|(^|/)e2e/|__tests__)"
-DEFAULT_FIX = r"^(fix|hotfix|revert)|fix[:(]|修正|バグ|不具合"
+DEFAULT_TEST = r"(\.test\.|\.spec\.|_test\.|_spec\.|(^|/)test_|(^|/)(tests?|spec|e2e|__tests__)/)"
+DEFAULT_FIX = r"^(hotfix|revert)\b|\bfix(e[sd])?\b|\bbugs?\b|修正|バグ|不具合"
+HEAD = "\x1e"
+SEP = "\x1f"
 
 
 def git(repo, *args):
     return subprocess.run(
-        ["git", "-C", repo, *args], check=True, capture_output=True, text=True, errors="replace"
+        ["git", "-C", repo, "-c", "core.quotePath=false", *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        errors="replace",
     ).stdout
 
 
-def read_commits(repo, ref, since):
-    args = ["log", ref, "--no-merges", "--name-only", "--date=short", "--format=@@%H|%ad|%an|%s"]
+def patch_ids(repo, ref, since):
+    args = ["git", "-C", repo, "log", ref, "--no-merges", "-p", "--format=commit %H"]
     if since:
         args.append(f"--since={since}")
+    args.append("--")
+    log = subprocess.run(args, check=True, capture_output=True)
+    done = subprocess.run(["git", "-C", repo, "patch-id", "--stable"], input=log.stdout, check=True, capture_output=True)
+    ids = {}
+    for line in done.stdout.decode().splitlines():
+        patch, sha = line.split()
+        ids[sha] = patch
+    return ids
+
+
+def read_commits(repo, ref, since):
+    args = ["log", ref, "--no-merges", "--name-only", "--date=short", f"--format={HEAD}%H{SEP}%ad{SEP}%an{SEP}%s"]
+    if since:
+        args.append(f"--since={since}")
+    args.append("--")
     commits = []
-    for line in git(repo, *args).splitlines():
-        if line.startswith("@@"):
-            sha, date, author, subject = line[2:].split("|", 3)
+    for line in git(repo, *args).split("\n"):
+        if line.startswith(HEAD):
+            sha, date, author, subject = line[1:].split(SEP, 3)
             commits.append({"sha": sha, "date": date, "author": author, "subject": subject, "files": []})
         elif line:
             commits[-1]["files"].append(line)
@@ -45,13 +68,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repo", help="Git リポジトリのパス")
     parser.add_argument("--ref", default="HEAD", help="調べるコミットやブランチ（例: origin/main）")
-    parser.add_argument("--since", help="この日より後のコミットだけを数える（例: YYYY-MM-DD）")
+    parser.add_argument("--since", help="この日以降のコミットだけを数える（git log --since に渡す。例: YYYY-MM-DD）")
     parser.add_argument("--min-co", type=int, default=7, help="一緒に変わった回数の下限")
     parser.add_argument("--min-conf", type=float, default=0.45, help="少ないほうの変更回数に対する割合の下限")
     parser.add_argument("--max-files", type=int, default=25, help="これより多くのファイルを変えたコミットは組の集計から除く")
     parser.add_argument("--top", type=int, default=60, help="各表に出す行数")
-    parser.add_argument("--skip", default=DEFAULT_SKIP, help="除くパスの正規表現")
-    parser.add_argument("--extra-skip", help="追加で除くパスの正規表現（例: ^src/）")
+    parser.add_argument("--skip", default=DEFAULT_SKIP, help="除くパスの正規表現（渡すと既定を置き換える。足すときは --extra-skip）")
+    parser.add_argument("--extra-skip", help="既定に足して除くパスの正規表現（例: ^legacy/）")
     parser.add_argument("--test", default=DEFAULT_TEST, help="テストと見なすパスの正規表現（集計から除く）")
     parser.add_argument("--fix", default=DEFAULT_FIX, help="修正コミットと見なす件名の正規表現")
     args = parser.parse_args()
@@ -62,15 +85,18 @@ def main():
     fix = re.compile(args.fix, re.I)
 
     all_commits = read_commits(args.repo, args.ref, args.since)
+    ids = patch_ids(args.repo, args.ref, args.since)
     seen = set()
     commits = []
     for commit in all_commits:
-        key = (commit["author"], commit["subject"], tuple(sorted(commit["files"])))
-        if key not in seen:
-            seen.add(key)
-            commits.append(commit)
+        patch = ids.get(commit["sha"])
+        if patch and patch in seen:
+            continue
+        if patch:
+            seen.add(patch)
+        commits.append(commit)
     duplicates = len(all_commits) - len(commits)
-    existing = set(git(args.repo, "ls-tree", "-r", "--name-only", args.ref).splitlines())
+    existing = set(git(args.repo, "ls-tree", "-r", "--name-only", args.ref, "--").splitlines())
     resolved = git(args.repo, "rev-parse", "--short", args.ref).strip()
 
     changes = collections.Counter()
@@ -103,7 +129,7 @@ def main():
             if os.path.dirname(left) != os.path.dirname(right):
                 together[(left, right)] += 1
 
-    print(f"# 対象: {args.ref} ({resolved})  マージを除くコミット: {len(commits)}  修正コミット（件名で判定）: {fix_commits}  除いた取り込み直し（作者・件名・ファイルが同じ）: {duplicates}")
+    print(f"# 対象: {args.ref} ({resolved})  マージを除くコミット: {len(commits)}  修正コミット（件名で判定）: {fix_commits}  除いた取り込み直し（差分が同じ）: {duplicates}")
     print()
     print("## 修正の多いファイル（修正/変更）")
     for path, count in fixes.most_common(args.top):
