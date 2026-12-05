@@ -2,6 +2,8 @@
 
 3つのスキル（[`issue-design`](../issue-design/SKILL.md)、[`issue-implementation`](../issue-implementation/SKILL.md)、[`epic-retrospective`](../epic-retrospective/SKILL.md)）は、1つの Issue（または Epic の子 Issue）を、設計、実装、振り返りの順に進めるためのものである。前のスキルの成果物を、次のスキルが読む。振り返りでスキルや規則を直し、次の子 Issue で同じ指標を比べる。
 
+[`change-impact-detection`](../change-impact-detection/SKILL.md) は、この流れの外側で、直し漏れをテストで検知する対応を Git 履歴から探す。どこで使うかは「change-impact-detection を入れる場所」の節に書いた。
+
 ## 全体の流れ
 
 ```mermaid
@@ -72,6 +74,26 @@ sequenceDiagram
     User->>Agent: 「マージしたので次へ」
 ```
 
+## change-impact-detection を入れる場所
+
+`change-impact-detection` は1つの Issue の中の工程ではない。リポジトリ全体の履歴を調べ、「直し漏らすとテストが失敗する」状態を作る対応を見つける。見つけた対応は、それ自体を Issue にして、上の流れ（設計 → 実装 → 振り返り）で実装する。使う場面は次の3つである。
+
+```mermaid
+flowchart LR
+    CID["change-impact-detection<br/>履歴から直し漏れの候補を集計し<br/>いまのコードで確かめる"] --> Record["tasks/{リポジトリ}-change-impact-detection/README.md<br/>（対応するもの・決めていないもの・対応しないもの）"]
+    Record -- "1. 対応を Issue にする" --> Design["issue-design"]
+    Record -. "2. 変えるファイルの組を参照する" .-> Design
+    Design --> Impl["issue-implementation"]
+    Impl --> Retro["epic-retrospective"]
+    Retro -- "3. 直し漏れの問題が出たら<br/>直す場所として使う" --> CID
+```
+
+| 場面 | いつ | 何をするか |
+| --- | --- | --- |
+| 1. 対応を Issue にする | 新しい Epic に入る前、修正の PR が続いたとき、定期的な点検のとき | `change-impact-detection` で記録を作り、「対応するもの」を利用者が選んで Issue にする。その Issue は `issue-design` から始める |
+| 2. 設計で参照する | `issue-design` の「今の作りを確かめる」 | 記録があれば、変えるファイルと一緒に変わる組を読み、直す場所の一覧と「拒否の分岐とテスト」の表に漏れが無いかを確かめる |
+| 3. 振り返りから呼ぶ | `epic-retrospective` の「防げた工程と直す場所を決める」 | 問題が「横断の決定の漏れ」や、同じファイルの組の直し漏れのとき、文章の決まりを足す代わりに `change-impact-detection` で検知するテストを探す |
+
 ## 成果物と、それを読むスキル
 
 | 成果物 | 置き場所 | 作るスキル | 読むスキル |
@@ -85,6 +107,7 @@ sequenceDiagram
 | 振り返りの記録 | 設計書と同じ場所の `{略称}-retrospective.md` | `epic-retrospective` | 次の回の `epic-retrospective` |
 | 指標の表 `feedback-loop.md` | Epic のディレクトリ | `epic-retrospective` | 次の回の `epic-retrospective` |
 | 試しの場面 `scenarios.md` | Epic のディレクトリ | `epic-retrospective` | 次の回の `epic-retrospective`（スキルや規則を直したときに全部の場面で試す） |
+| 直し漏れの調査の記録 | `tasks/{リポジトリ}-change-impact-detection/README.md` | `change-impact-detection` | `issue-design`（Issue にするとき、今の作りを確かめるとき）、`epic-retrospective` |
 
 ## 頼み方の例
 
@@ -95,6 +118,7 @@ sequenceDiagram
 | 実装に入る | 「設計が固まったので実装して」 | `issue-implementation` |
 | 次の PR へ | 「マージしたので次へ」 | `issue-implementation` |
 | 振り返る | 「この Issue の振り返りをして」 | `epic-retrospective` |
+| 直し漏れを防ぐ場所を探す | 「履歴から、どこにテストを足せばいいか調べて」 | `change-impact-detection` |
 
 `issue-design` と `issue-implementation` は、レビューの観点とひな形に `pr-review` を使う。`issue-implementation` は、実装の規則に `coding-rules` も使う。どちらも、入っていなければ使わずに進める。
 
