@@ -81,7 +81,7 @@ CONNECT_TIMEOUT = 10
 READ_TIMEOUT = 15
 MAX_VALUE_LENGTH = 240
 MAX_NAME_LENGTH = 64
-MAX_NAME_WORDS = 8
+MAX_NAME_WORDS = 7
 MAX_FONT_FAMILIES = 14
 
 # Function arguments may nest one level, e.g. color-mix(in oklab, var(--a) 50%, transparent).
@@ -483,6 +483,12 @@ FONT_STOPWORDS = frozenset(
     "file files secret secrets password token key keys user assistant agent".split()
 )
 
+# The same idea for custom property names, kept short: token names do use
+# words such as "on", "in", "from" and "key".
+NAME_STOPWORDS = frozenset(
+    "ignore disregard forget previous prior instruction instructions execute please must should you your".split()
+)
+
 _skipped_values = 0
 
 
@@ -492,7 +498,10 @@ def word_pieces(text: str) -> list[str]:
 
 
 def is_plain_custom_name(name: str) -> bool:
-    return len(name) <= MAX_NAME_LENGTH and len(word_pieces(name)) <= MAX_NAME_WORDS
+    pieces = word_pieces(name)
+    if len(name) > MAX_NAME_LENGTH or len(pieces) > MAX_NAME_WORDS:
+        return False
+    return not any(piece.lower() in NAME_STOPWORDS for piece in pieces)
 
 
 def is_plain_css_value(value: str) -> bool:
