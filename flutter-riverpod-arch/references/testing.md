@@ -6,28 +6,33 @@
 test/
 ├── features/           # Feature-specific tests
 ├── core/               # Core utility tests
-└── utils.dart          # Shared test utilities (createContainer, etc.)
+└── fakes/              # Shared fake implementations
 ```
 
-## Test Utility
+## Test Container
 
-Define a `createContainer` helper in `test/utils.dart`:
+Use `ProviderContainer.test()` (Riverpod 3). It disposes the container when the test ends, so no `createContainer` helper or `addTearDown(container.dispose)` is needed.
 
 ```dart
-ProviderContainer createContainer({
-  ProviderContainer? parent,
-  List<Override> overrides = const [],
-  List<ProviderObserver>? observers,
-}) {
-  final container = ProviderContainer(
-    parent: parent,
-    overrides: overrides,
-    observers: observers,
-  );
-  addTearDown(container.dispose);
-  return container;
-}
+final container = ProviderContainer.test(
+  overrides: [
+    postRepositoryProvider.overrideWithValue(FakePostRepository()),
+  ],
+);
 ```
+
+### Automatic retry in tests
+
+Riverpod 3 retries a failing provider automatically, and `provider.future` stays pending while retries are scheduled. A test that expects an error must disable retry, otherwise it waits for every retry attempt:
+
+```dart
+final container = ProviderContainer.test(
+  retry: (retryCount, error) => null, // surface the error immediately
+  overrides: [/* ... */],
+);
+```
+
+For widget tests, pass the same callback to `ProviderScope(retry: ...)`.
 
 ## 1. Repository Tests
 
@@ -70,17 +75,15 @@ dart run build_runner build
 
 ## 2. Use Case / Provider Tests
 
-Use `ProviderContainer` with repository overrides to test use cases in isolation.
+Use `ProviderContainer.test` with repository overrides to test use cases in isolation.
 
 ```dart
 void main() {
   group('FetchPosts', () {
     test('returns posts from repository', () async {
-      final container = createContainer(
+      final container = ProviderContainer.test(
         overrides: [
-          postRepositoryProvider.overrideWith(
-            (ref) => FakePostRepository(),
-          ),
+          postRepositoryProvider.overrideWithValue(FakePostRepository()),
         ],
       );
       final posts = await container.read(fetchPostsProvider.future);
@@ -88,17 +91,26 @@ void main() {
     });
 
     test('exposes error state when repository throws', () async {
-      final container = createContainer(
+      final container = ProviderContainer.test(
+        retry: (retryCount, error) => null,
         overrides: [
-          postRepositoryProvider.overrideWith(
-            (ref) => FailingPostRepository(),
-          ),
+          postRepositoryProvider.overrideWithValue(FailingPostRepository()),
         ],
       );
+      // Reading a failed provider rethrows the error wrapped in a
+      // ProviderException; the original error is in `exception`.
       await expectLater(
         container.read(fetchPostsProvider.future),
-        throwsA(isA<Exception>()),
+        throwsA(
+          isA<ProviderException>().having(
+            (e) => e.exception,
+            'exception',
+            isA<Exception>(),
+          ),
+        ),
       );
+      // AsyncValue still exposes the original error.
+      expect(container.read(fetchPostsProvider).error, isA<Exception>());
     });
   });
 }
@@ -106,27 +118,32 @@ void main() {
 
 ## 3. Controller / Notifier Tests
 
-Test state transitions by listening to the notifier.
+Test state transitions by reading the notifier and the state from the container.
 
 ```dart
 void main() {
   test('PostController.save updates state correctly', () async {
-    final container = createContainer(
+    final container = ProviderContainer.test(
       overrides: [
-        postRepositoryProvider.overrideWith((ref) => FakePostRepository()),
+        postRepositoryProvider.overrideWithValue(FakePostRepository()),
       ],
     );
 
-    final notifier = container.read(postControllerProvider.notifier);
+    // Keep the auto-disposed controller alive for the duration of the test.
+    final subscription = container.listen(postControllerProvider, (_, __) {});
 
-    await notifier.save(Post(title: 'Test', body: 'Body'));
+    await container
+        .read(postControllerProvider.notifier)
+        .save(Post(title: 'Test', body: 'Body'));
 
-    final state = container.read(postControllerProvider);
+    final state = subscription.read();
     expect(state.isSuccess, isTrue);
     expect(state.isSaving, isFalse);
   });
 }
 ```
+
+> An auto-disposed notifier with no listener can be disposed during an `await`. Because notifier methods return early when `ref.mounted` is false, a test that only uses `container.read` may see the state unchanged. Listen to the provider for the duration of the test.
 
 ## 4. Widget Tests
 
@@ -139,36 +156,53 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          postRepositoryProvider.overrideWith(
-            (ref) => DelayedPostRepository(),
-          ),
+          postRepositoryProvider.overrideWithValue(DelayedPostRepository()),
         ],
         child: const MaterialApp(home: PostListPage()),
       ),
     );
 
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    // Let the delayed fetch finish so no timer is pending when the test ends.
+    await tester.pumpAndSettle(const Duration(seconds: 1));
   });
 
   testWidgets('PostListPage shows list when data loads', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          postRepositoryProvider.overrideWith(
-            (ref) => FakePostRepository(),
-          ),
+          postRepositoryProvider.overrideWithValue(FakePostRepository()),
         ],
         child: const MaterialApp(home: PostListPage()),
       ),
     );
 
     await tester.pumpAndSettle();
-    expect(find.text('Hello'), findsOneWidget);
+    expect(find.text('Fake Post'), findsOneWidget);
+  });
+
+  testWidgets('PostListPage shows retry action on error', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (retryCount, error) => null,
+        overrides: [
+          postRepositoryProvider.overrideWithValue(FailingPostRepository()),
+        ],
+        child: const MaterialApp(home: PostListPage()),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+    expect(find.text('Retry'), findsOneWidget);
   });
 }
 ```
 
-If you override a class-based generated provider directly (`@riverpod class ...`), use its notifier override API (`overrideWith(() => FakeNotifier())`) instead of function-style overrides.
+To replace a class-based generated provider (`@riverpod class ...`) directly:
+
+- `provider.overrideWith(FakeNotifier.new)` replaces the whole notifier.
+- `provider.overrideWithBuild((ref, notifier) => initialState)` replaces only `build` and keeps the notifier's methods.
 
 ## 5. Fake Implementations
 
@@ -193,6 +227,20 @@ class FakePostRepository implements PostRepository {
       _posts.removeWhere((p) => p.id == id);
 }
 
+class FailingPostRepository implements PostRepository {
+  @override
+  Future<List<Post>> fetchPosts() async => throw Exception('Network error');
+
+  @override
+  Future<Post> fetchPost(String id) async => throw Exception('Network error');
+
+  @override
+  Future<void> createPost(Post post) async => throw Exception('Network error');
+
+  @override
+  Future<void> deletePost(String id) async => throw Exception('Network error');
+}
+
 class DelayedPostRepository implements PostRepository {
   @override
   Future<List<Post>> fetchPosts() async {
@@ -215,7 +263,8 @@ class DelayedPostRepository implements PostRepository {
 ## Best Practices
 
 - **Every external dependency must be overridden.** Never let a test call a real API or database.
-- **Always call `addTearDown(container.dispose)`** (handled by `createContainer`).
+- **Use `ProviderContainer.test()`** so the container is disposed automatically.
+- **Disable retry in tests that expect an error** (`retry: (_, __) => null`).
 - **Group tests by class:** `group('PostRepository', () { ... })`.
 - **Describe behavior, not implementation:** `test('returns empty list when no posts exist', ...)`.
 - **Test both success and error paths** for every async operation.

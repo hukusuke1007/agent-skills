@@ -6,7 +6,7 @@
 - Code-level notation in this skill: UI → UseCase → Repository
 - Data Source is encapsulated inside Infrastructure repositories
 - Feature-First directory structure
-- Riverpod for state management
+- Riverpod 3 (code generation) for state management
 - Hooks-based widget composition (`HookConsumerWidget`)
 
 ## Project Structure
@@ -93,7 +93,7 @@ features/post/
 ## State Management Guidelines
 
 1. Use Riverpod with `@riverpod` annotations and code generation.
-2. Let `riverpod_generator` determine the correct `Notifier` class.
+2. Let `riverpod_generator` determine the correct `Notifier` class. Check `ref.mounted` after every `await` before writing `state`.
 3. Use appropriate local storage:
    - Simple flags and settings → `SharedPreferences`
    - Complex user data or content → `sembast`, `sqflite`, etc.
@@ -103,10 +103,10 @@ features/post/
 
 1. Use `HookConsumerWidget` for all stateful pages and complex widgets. `StatefulWidget` may be used for isolated, purely local UI state with no Riverpod interaction.
 2. Implement error handling with user-friendly messages and retry actions.
-3. Follow Material 3 design principles.
+3. Follow Material 3 design principles. Import widgets from `package:material_ui/material_ui.dart` (and `package:cupertino_ui/cupertino_ui.dart` when needed), not from the deprecated in-framework libraries.
 4. Navigation pattern:
    - Implement a static `show()` method on each page for type-safe navigation.
-   - Use `Navigator.push` with `CupertinoPageRoute` (iOS-style) or `MaterialPageRoute` (adaptive) for transitions. When using GoRouter or auto_route, replace `static show()` with the router's push API.
+   - Use `Navigator.push` with `CupertinoPageRoute` (iOS-style, from `cupertino_ui`) or `MaterialPageRoute` (adaptive, from `material_ui`) for transitions. When using go_router or auto_route, replace `static show()` with the router's push API.
    - Define `routeName` as a static getter on each page class.
 
 ## Provider Guidelines
@@ -118,7 +118,7 @@ features/post/
 5. Default layout: place UseCase/Repository implementations in `features/{feature}/providers/` and `core/providers/`.
 6. Optional explanation terms: `Domain` and `Infrastructures` may be used as conceptual layer names, while actual directory names remain `use_cases` and `repositories`.
 7. Keep each file focused on a single responsibility.
-8. Implement error handling in every async provider.
+8. Implement error handling in every async provider, and decide its retry policy (Riverpod 3 retries failing providers by default).
 
 ## Feature Organization
 

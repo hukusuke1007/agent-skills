@@ -139,8 +139,10 @@ class PostController extends _$PostController {
             title: post.title,
             body: post.body,
           );
+      if (!ref.mounted) return;
       state = state.copyWith(isSaving: false, isSuccess: true);
     } on AppException catch (e) {
+      if (!ref.mounted) return;
       state = state.copyWith(isSaving: false, errorMessage: e.message);
     }
   }
@@ -148,6 +150,8 @@ class PostController extends _$PostController {
 ```
 
 > `PostState` is a project-specific immutable state class. Replace with your own state class, or use `AsyncValue<T>` for async state.
+>
+> This controller is auto-disposed, so it can be disposed while `save` is awaiting. Check `ref.mounted` after every `await` before writing `state` (Riverpod 3).
 
 ### Naming conventions
 
@@ -165,6 +169,7 @@ class PostController extends _$PostController {
 3. **Invalidate after mutations:** Call `ref.invalidate(provider)` after writes so dependent providers stay fresh.
 4. **Stateless command providers:** For function-based providers that only expose a stateless operation (for example, `CreatePost createPost(Ref ref) => CreatePost(ref);`), use `@Riverpod(keepAlive: true)`.
 5. **Scope correctly:** Use `@riverpod` (auto-disposed) for screen-scoped stateful use cases and controllers.
+6. **Decide the retry policy:** Riverpod 3 retries a failing `build` automatically. For fetchers whose failure is not transient, pass `@Riverpod(retry: ...)` (see [riverpod.md](riverpod.md) section 7).
 
 ## 5. Code Generation
 

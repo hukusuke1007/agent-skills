@@ -16,6 +16,22 @@ lib/
 │   └── res/            # Theme, colors, text styles
 ```
 
+## Imports (Flutter 3.50+)
+
+Material and Cupertino are standalone packages. The in-framework libraries are deprecated as of Flutter 3.50.
+
+```dart
+import 'package:cupertino_ui/cupertino_ui.dart'; // CupertinoPageRoute, CupertinoSliverRefreshControl
+import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+```
+
+- Add them with `flutter pub add material_ui cupertino_ui`.
+- Migrate an existing project with `dart fix --apply --code=migrate_design_widgets`.
+- Do not mix `package:material_ui/...` with `package:flutter/material.dart` in one project. Types such as `ColorScheme` are separate classes in the two libraries and do not interoperate. If a dependency has not migrated yet, keep the whole project on the in-framework imports until it has.
+- When both `material_ui` and `flutter_localizations` are imported, restrict the latter: `import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;`
+
 ## Page Structure
 
 This skill uses `HookConsumerWidget` for all pages to enable both Riverpod (`ref`) and `flutter_hooks` in a single widget. `StatefulWidget` may be used for isolated, purely local UI state with no Riverpod interaction. Provide a static `show()` method for type-safe navigation.
@@ -53,7 +69,9 @@ class PostListPage extends HookConsumerWidget {
 }
 ```
 
-> **Navigation options:** `CupertinoPageRoute` provides iOS-style slide transitions. Use `MaterialPageRoute` for platform-adaptive animations. When using a declarative router (GoRouter, auto_route), replace `static show()` with the router's push API.
+> **Navigation options:** `CupertinoPageRoute` provides iOS-style slide transitions. Use `MaterialPageRoute` for platform-adaptive animations. When using a declarative router (go_router, auto_route), replace `static show()` with the router's push API.
+>
+> **Visibility:** While this page is covered by another route, its `ref.watch` / `ref.listen` subscriptions are paused (Riverpod 3). Do not rely on a hidden page's listener for side effects.
 
 ## Flutter Hooks Usage
 

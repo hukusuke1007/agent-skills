@@ -117,7 +117,7 @@ class PullToRefresh extends HookWidget {
 }
 ```
 
-> **Cross-platform note:** `CupertinoSliverRefreshControl` provides iOS-style pull-to-refresh. For Material-style refresh on all platforms, wrap a `CustomScrollView` with `RefreshIndicator` instead:
+> **Cross-platform note:** `CupertinoSliverRefreshControl` (from `package:cupertino_ui/cupertino_ui.dart`) provides iOS-style pull-to-refresh. For Material-style refresh on all platforms, wrap a `CustomScrollView` with `RefreshIndicator` instead:
 > ```dart
 > RefreshIndicator(
 >   onRefresh: onRefresh,
@@ -129,6 +129,8 @@ class PullToRefresh extends HookWidget {
 
 ```dart
 class PostListPage extends HookConsumerWidget {
+  const PostListPage({super.key});
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final postsAsync = ref.watch(fetchPostsProvider);
@@ -140,11 +142,9 @@ class PostListPage extends HookConsumerWidget {
         onLoadMore: () async =>
             ref.read(fetchPostsProvider.notifier).fetchMore(),
         slivers: [
-          SliverList(
-            delegate: SliverChildBuilderDelegate(
-              (context, index) => PostListTile(post: posts[index]),
-              childCount: posts.length,
-            ),
+          SliverList.builder(
+            itemCount: posts.length,
+            itemBuilder: (context, index) => PostListTile(post: posts[index]),
           ),
         ],
       ),
@@ -158,27 +158,30 @@ class PostListPage extends HookConsumerWidget {
 ### `SliverList`
 
 ```dart
-SliverList(
-  delegate: SliverChildBuilderDelegate(
-    (context, index) => PostListTile(post: items[index]),
-    childCount: items.length,
-  ),
+SliverList.builder(
+  itemCount: items.length,
+  itemBuilder: (context, index) => PostListTile(post: items[index]),
+);
+
+// With separators
+SliverList.separated(
+  itemCount: items.length,
+  itemBuilder: (context, index) => PostListTile(post: items[index]),
+  separatorBuilder: (context, index) => const Divider(height: 1),
 );
 ```
 
 ### `SliverGrid`
 
 ```dart
-SliverGrid(
-  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+SliverGrid.builder(
+  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
     crossAxisCount: 3, // adjust based on available width or item density needs
     mainAxisSpacing: 4,
     crossAxisSpacing: 4,
   ),
-  delegate: SliverChildBuilderDelegate(
-    (context, index) => ItemCard(item: items[index]),
-    childCount: items.length,
-  ),
+  itemCount: items.length,
+  itemBuilder: (context, index) => ItemCard(item: items[index]),
 );
 ```
 
@@ -205,7 +208,7 @@ CustomScrollView(
 ## Best Practices
 
 1. **`ListView.builder` for all dynamic lists.** Never use `SingleChildScrollView + Column` for lists of unknown length.
-2. **Use `SliverList` / `SliverGrid` inside `CustomScrollView`** when combining multiple scrollable sections or implementing Pull-to-Refresh.
+2. **Use `SliverList.builder` / `SliverGrid.builder` inside `CustomScrollView`** when combining multiple scrollable sections or implementing Pull-to-Refresh.
 3. **Responsive grid column counts:** Prefer available `width` for page-level layout decisions. Use `shortestSide` only as a secondary signal when grid density should follow coarse device size rather than exact window width.
 4. **Prevent duplicate load requests:** Gate on `isLoadingMore.value` before triggering pagination.
 5. **Check `context.mounted`** before updating state after any async operation.

@@ -10,7 +10,7 @@ Use `width` as the primary signal for page-level layout decisions. Use `shortest
 
 | Tier            | Condition             | Layout                               |
 | --------------- | --------------------- | ------------------------------------ |
-| Phone           | `width < 600`         | `BottomNavigationBar`, single-column |
+| Phone           | `width < 600`         | `NavigationBar` (Material 3), single-column |
 | Tablet / desktop | `width >= 600`       | Side menu, two-column layout         |
 | Compact sidebar | `width <= 1000`       | Switch side menu to `Drawer`         |
 
