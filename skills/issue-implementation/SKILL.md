@@ -2,8 +2,9 @@
 name: issue-implementation
 description: "issue-design スキルで設計書と動作確認チェックリストが固まった Issue や Epic の子 Issue を、PR 単位で実装していく手順。PROGRESS.md で進み具合を管理し、PR ごとに「ブランチ → 実装 → テスト → コンテキストを持たないエージェントのレビュー → 修正 → PR」を繰り返し、利用者のマージを待って次へ進む。全部の PR がマージされたら動作確認を行う。CI と同じ検査を上限時間つきで流すスクリプトと、push 前の PR ゲートのスクリプト付き。「設計が固まったので実装して」「この Issue の実装に入って」「次の PR に進んで」「マージしたので次へ」「main を作業ブランチに反映して」と頼まれたときに使う。設計がまだ固まっていないとき（未決が残っている）は使わず、issue-design を使う。"
 license: MIT
-author: shohei
-version: 1.0.0
+metadata:
+  author: shohei
+  version: "1.0.0"
 ---
 
 # Issue の実装

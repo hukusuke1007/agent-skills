@@ -2,8 +2,9 @@
 name: change-impact-detection
 description: "リポジトリの Git 履歴（全員分）から、修正の多いファイルと、片方を変えたらもう片方も直す必要があるファイルの組を集計し、いまのコードで確かめたうえで、直し漏れをテスト・型・lint で検知する対応を tasks/ の Markdown にまとめる手順。集計のスクリプト付き。「履歴から、どこにテストを足せばいいか調べて」「一緒に変わるファイルを出して」「修正の多い場所を調べて」「変更の影響をエージェントに検知させたい」「文書ではなくテストで防ぎたい」と頼まれたときに使う。対応の実装そのもの（issue-design、issue-implementation）や、PR のレビュー（pr-review）には使わない。"
 license: MIT
-author: shohei
-version: 1.0.0
+metadata:
+  author: shohei
+  version: "1.0.0"
 ---
 
 # 変更の影響をテストで検知する場所を、履歴から探す
