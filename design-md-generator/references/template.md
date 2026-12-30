@@ -1,291 +1,214 @@
-# Design System: {{ProjectName}}
-**Source:** {{SourceURLOrInputType}}
-
-> AIコーディングエージェントが {{ProjectName}} と一貫したUIを生成するためのデザインシステム仕様書。
-> getdesign.md / awesome-design-md 準拠の9セクション構成。
-
+---
+version: alpha
+name: {{ProjectName}}
+description: {{一行の説明: 何のプロダクトで、どんな印象か}}
+colors:
+  primary: "{{#RRGGBB}}"
+  on-primary: "{{#RRGGBB}}"
+  primary-hover: "{{#RRGGBB}}"
+  secondary: "{{#RRGGBB}}"
+  tertiary: "{{#RRGGBB}}"
+  neutral: "{{#RRGGBB}}"
+  surface: "{{#RRGGBB}}"
+  on-surface: "{{#RRGGBB}}"
+  on-surface-variant: "{{#RRGGBB}}"
+  outline: "{{#RRGGBB}}"
+  error: "{{#RRGGBB}}"
+  on-error: "{{#RRGGBB}}"
+typography:
+  headline-display:
+    fontFamily: {{FontName}}
+    fontSize: {{48px}}
+    fontWeight: {{700}}
+    lineHeight: {{1.2}}
+    letterSpacing: {{-0.01em}}
+  headline-lg:
+    fontFamily: {{FontName}}
+    fontSize: {{32px}}
+    fontWeight: {{700}}
+    lineHeight: {{1.3}}
+  headline-md:
+    fontFamily: {{FontName}}
+    fontSize: {{22px}}
+    fontWeight: {{700}}
+    lineHeight: {{1.4}}
+  body-lg:
+    fontFamily: {{FontName}}
+    fontSize: {{18px}}
+    fontWeight: {{400}}
+    lineHeight: {{1.8}}
+  body-md:
+    fontFamily: {{FontName}}
+    fontSize: {{16px}}
+    fontWeight: {{400}}
+    lineHeight: {{1.8}}
+  body-sm:
+    fontFamily: {{FontName}}
+    fontSize: {{14px}}
+    fontWeight: {{400}}
+    lineHeight: {{1.7}}
+  label-md:
+    fontFamily: {{FontName}}
+    fontSize: {{14px}}
+    fontWeight: {{500}}
+    lineHeight: {{1.4}}
+    letterSpacing: {{0.02em}}
+rounded:
+  none: 0px
+  sm: {{4px}}
+  md: {{8px}}
+  lg: {{16px}}
+  full: 9999px
+spacing:
+  base: {{8px}}
+  xs: {{4px}}
+  sm: {{8px}}
+  md: {{16px}}
+  lg: {{24px}}
+  xl: {{48px}}
+  section: {{96px}}
+  gutter: {{24px}}
+  container-max: {{1120px}}
+motion:
+  state-change:
+    duration: {{120ms}}
+    delay: 0ms
+    timingFunction: {{ease-out}}
+  surface-enter:
+    duration: {{240ms}}
+    delay: 0ms
+    timingFunction: {{cubic-bezier(0.2, 0, 0, 1)}}
+  surface-exit:
+    duration: {{160ms}}
+    delay: 0ms
+    timingFunction: {{cubic-bezier(0.3, 0, 1, 1)}}
+components:
+  button-primary:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.on-primary}"
+    typography: "{typography.label-md}"
+    rounded: "{rounded.md}"
+    padding: {{12px}}
+    height: {{44px}}
+  button-primary-hover:
+    backgroundColor: "{colors.primary-hover}"
+    textColor: "{colors.on-primary}"
+  button-secondary:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.on-surface}"
+    typography: "{typography.label-md}"
+    rounded: "{rounded.md}"
+    padding: {{12px}}
+  card:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.on-surface}"
+    typography: "{typography.body-md}"
+    rounded: "{rounded.lg}"
+    padding: {{24px}}
+  input:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.on-surface}"
+    typography: "{typography.body-md}"
+    rounded: "{rounded.sm}"
+    padding: {{12px}}
 ---
 
-## 1. Visual Theme & Atmosphere
+# {{ProjectName}} Design System
 
-(Description of the mood, density, and aesthetic philosophy.)
+## Overview
 
-**{{Theme一行ステートメント}}**
+{{見た目と雰囲気の全体像を2〜3文で。遊び心があるのか堅いのか、詰まっているのか余白が多いのか}}
 
-- {{特徴1: 背景色とテキストの関係}}
-- {{特徴2: 主役にする要素（写真・タイポ等）}}
-- {{特徴3: 角丸・形状の方針}}
-- {{特徴4: ブランドメッセージ・トーン（Brand Voiceもここに集約）}}
-- {{特徴5: グラデーションや装飾の方針}}
+- {{特徴1: 背景と文字の関係}}
+- {{特徴2: 主役にする要素（写真・文字組みなど）}}
+- {{特徴3: 形と装飾の方針}}
+- {{対象の利用者と、優先すること}}
 
-**業界ポジション**: {{業界・ターゲット顧客層}}
+## Colors
 
----
+{{配色の考え方を1文で}}
 
-## 2. Color Palette & Roles
+- **Primary ({{#RRGGBB}}):** {{色の呼び名}}。{{使う場所}}
+- **Secondary ({{#RRGGBB}}):** {{色の呼び名}}。{{使う場所}}
+- **Tertiary ({{#RRGGBB}}):** {{色の呼び名}}。{{使う場所}}
+- **Neutral ({{#RRGGBB}}):** {{色の呼び名}}。{{使う場所}}
+- **Surface ({{#RRGGBB}}) / On Surface ({{#RRGGBB}}):** {{面と、その上の文字}}
+- **Outline ({{#RRGGBB}}):** {{罫線・枠}}
+- **Error ({{#RRGGBB}}):** {{エラーと取り消せない操作}}
 
-(List colors by Descriptive Name + Hex Code + Functional Role.)
+## Typography
 
-### Primary Brand
+{{使う書体と、その役割を1文で}}
 
-| 名前 | HEX | Role |
-|---|---|---|
-| {{Primary Name}} | `{{#xxxxxx}}` | {{用途・役割}} |
-| {{Secondary Name}} | `{{#xxxxxx}}` | {{用途・役割}} |
+- **Headlines:** {{書体・ウェイト・組み方}}
+- **Body:** {{サイズ・行間}}
+- **Labels:** {{ボタンやチップの文字}}
+- {{和欧混植やウェイトの数などの原則}}
 
-### Surface & Neutrals
+## Layout
 
-| 名前 | HEX | Role |
-|---|---|---|
-| {{Background}} | `{{#xxxxxx}}` | {{用途}} |
-| {{Surface}} | `{{#xxxxxx}}` | {{用途}} |
-| {{Border}} | `{{#xxxxxx}}` | {{用途}} |
-| {{Muted}} | `{{#xxxxxx}}` | {{用途}} |
+{{グリッドと余白の方針を1文で}}
 
-### Text
+- {{セクション間の余白（デスクトップ / モバイル）}}
+- {{カード間・カード内の余白}}
+- {{最大幅と1行の長さ}}
 
-| 名前 | HEX | Role |
-|---|---|---|
-| {{Primary Text}} | `{{#xxxxxx}}` | {{用途}} |
-| {{Secondary Text}} | `{{#xxxxxx}}` | {{用途}} |
+## Elevation & Depth
 
-### Accent
+{{面の重なりをどう表すか。影を使うのか、色の差や罫線で表すのか}}
 
-| 名前 | HEX | Role |
-|---|---|---|
-| {{Accent1}} | `{{#xxxxxx}}` | {{ポイント使い限定の用途}} |
-| {{Accent2}} | `{{#xxxxxx}}` | {{用途}} |
+- {{通常の面の表し方}}
+- {{浮かせる面（メニュー、ダイアログ）の影の値}}
 
----
+## Shapes
 
-## 3. Typography Rules
+{{角の丸みの方針を1文で}}
 
-(Description of font family, weight usage for headers vs. body, and letter-spacing character.)
+- {{部品ごとの角丸（入力欄 / ボタン / カード）}}
+- {{完全な丸を使う部品}}
 
-### Font Family
+## Motion & Micro-interaction
 
-```css
-/* メイン */
-font-family: {{PrimaryFontStack}};
+{{動きの方針を1文で}}
 
-/* 和文（必要な場合） */
-font-family: {{JapaneseFontStack}};
-```
+- {{ホバー・押下の変化の長さ}}
+- {{面が現れる・消える動き}}
+- {{入れない動き。`prefers-reduced-motion` の扱い}}
 
-- **{{PrimaryFontName}}** … {{用途}}
-- **{{JapaneseFontName}}** … {{用途}}
+## Voice & Content Strategy
 
-### Hierarchy
+- **Tone of voice:** {{2〜3語の形容と、避ける言い回し}}
+- **Terminology:** {{プロダクト内の用語と、使わない言い換え}}
+- **Button and action labels:** {{ラベルの付け方}}
+- **Empty, loading, and error states:** {{空の状態とエラーの書き方}}
+- **Numbers, dates, and units:** {{日付・数値・単位の書き方}}
 
-| Role | Size | Weight | Line Height | Letter Spacing |
-|---|---|---|---|---|
-| Display / Hero | `{{size}}` | {{weight}} | {{lh}} | {{ls}} |
-| Section Heading (H2) | `{{size}}` | {{weight}} | {{lh}} | {{ls}} |
-| Sub Heading (H3) | `{{size}}` | {{weight}} | {{lh}} | {{ls}} |
-| Body | `{{size}}` | {{weight}} | {{lh}} | {{ls}} |
-| Caption / Meta | `{{size}}` | {{weight}} | {{lh}} | {{ls}} |
+## Components
 
-### Principles
+- **Buttons:** {{高さ、種類の使い分け、状態}}
+- **Cards:** {{面、角丸、罫線や影}}
+- **Input fields:** {{高さ、枠、フォーカス時}}
+- **{{その他の部品}}:** {{方針}}
 
-- {{原則1: ウェイトの使い方}}
-- {{原則2: letter-spacing の方針}}
-- {{原則3: 和欧混植の扱い（必要なら）}}
+## Do's and Don'ts
 
----
+- Do: {{守ること1}}
+- Do: {{守ること2}}
+- Do: {{守ること3}}
+- Don't: {{しないこと1}}
+- Don't: {{しないこと2}}
+- Don't: {{しないこと3}}
 
-## 4. Component Stylings
+## Responsive Behavior
 
-(Buttons, cards, inputs, navigation, with states.)
+- **Breakpoints:** {{モバイル / タブレット / デスクトップの境界}}
+- **Touch targets:** {{押せる要素の最小サイズ}}
+- **Collapsing strategy:** {{列の減らし方、ナビゲーションの畳み方}}
 
-### Buttons
+## Agent Prompt Guide
 
-**Primary**
-- 背景: `{{color}}`
-- 文字: `{{color}}`
-- 角丸: `{{radius}}`
-- パディング: `{{padding}}`
-- ホバー: {{behavior}}
-- フォーカス: {{behavior}}
+- {{そのまま使える依頼文の例1（部品名とトークン名を入れる）}}
+- {{そのまま使える依頼文の例2}}
+- {{新しい部品を足すときの手順}}
 
-**Secondary**
-- 背景: `{{color}}`
-- 文字: `{{color}}`
-- ボーダー: `{{border}}`
-- 角丸: `{{radius}}`
-
-### Cards / Containers
-
-- 背景: `{{color}}`
-- 角丸: `{{radius}}`
-- 影: `{{box-shadow}}`
-- パディング: `{{padding}}`
-- ホバー時: {{behavior}}
-
-### Inputs / Forms
-
-- 背景: `{{color}}`
-- ボーダー: `{{border}}`
-- 角丸: `{{radius}}`
-- フォーカス: {{behavior}}
-
-### Navigation
-
-- レイアウト: {{構造}}
-- 項目例: {{メニュー項目}}
-- モバイル: {{挙動}}
-- アクティブ表示: {{behavior}}
-
-### Image / Iconography
-
-- アイコンの方針: {{線画 / フィル / 太さ}}
-- 写真の扱い: {{雰囲気 / 加工 / アスペクト比}}
-- 装飾要素の方針: {{有無・程度}}
-
-### Microinteractions
-
-```css
-transition: {{value}}; /* 標準ホバー */
-transition: {{value}}; /* フェード */
-```
-
-- {{動作1: ホバー時の挙動}}
-- {{動作2: スクロール連動}}
-- {{動作3: アニメーション名と用途}}
-
----
-
-## 5. Layout Principles
-
-(Description of whitespace strategy, margins, and grid alignment.)
-
-### Spacing System
-
-- 基本単位: `{{base unit}}`
-- スケール: {{2/4/8/16/24/32...}}
-- セクション間: {{px}}（PC）/ {{px}}（SP）
-- カード間: {{px}} のグリッドギャップ
-
-### Container
-
-- メイン最大幅: `{{max-width}}`
-- 内側パディング: `{{padding}}`
-
-### Grid
-
-- {{レイアウトパターン: カラム数・崩し方}}
-
-### Whitespace Philosophy
-
-- {{余白の哲学: 詰める/開ける/写真ファースト等}}
-
----
-
-## 6. Depth & Elevation
-
-(Shadow system, surface hierarchy.)
-
-### Shadow Scale
-
-| Level | 値 | 用途 |
-|---|---|---|
-| Flat | `none` | テキストブロック、背景 |
-| Card | `{{box-shadow}}` | カード・パネル |
-| Hover | `{{box-shadow}}` | ホバー強調 |
-| Modal / Featured | `{{box-shadow}}` | モーダル・最前面 |
-
-**Shadow Philosophy**: {{シャドウの方針一行}}
-
-### Border Radius Scale
-
-| 値 | 用途 |
-|---|---|
-| `{{radius}}` | {{用途}} |
-| `{{radius}}` | {{用途}} |
-| `{{radius}}` | {{用途}} |
-
-→ {{角丸の方針一行}}
-
----
-
-## 7. Do's and Don'ts
-
-(Design guardrails and anti-patterns.)
-
-### ✅ Do
-
-- {{推奨1}}
-- {{推奨2}}
-- {{推奨3}}
-- {{推奨4}}
-
-### ❌ Don't
-
-- {{禁止1}}
-- {{禁止2}}
-- {{禁止3}}
-- {{禁止4}}
-
----
-
-## 8. Responsive Behavior
-
-(Breakpoints, touch targets, collapsing strategy.)
-
-### Breakpoints
-
-| Name | Width | Key Changes |
-|---|---|---|
-| Mobile | {{px}} | {{挙動}} |
-| Tablet | {{px}} | {{挙動}} |
-| Desktop | {{px}} | {{挙動}} |
-| Wide | {{px}} | {{挙動}} |
-
-### Touch Targets
-
-- {{タップ領域の最小サイズ}}
-- {{モバイル時の操作性ルール}}
-
-### Collapsing Strategy
-
-- {{グリッド縮約: 4 → 2 → 1}}
-- {{ナビ縮約: ハンバーガー化等}}
-- {{画像の挙動}}
-
----
-
-## 9. Agent Prompt Guide
-
-(Quick color reference, ready-to-use prompts.)
-
-### Quick Reference
-
-```text
-背景: {{color}}
-本文: {{color}} / 補助 {{color}}
-ブランドアクセント: {{color}}
-フォント: {{font}}
-ベースサイズ: {{size}}
-セクション余白: {{spacing}}
-カード角丸: {{radius}}
-カード影: {{shadow}}
-```
-
-### Component Prompts (例)
-
-- **ボタン作成**: "Primary ボタンを作って。背景 `{{color}}`、文字 `{{color}}`、パディング `{{padding}}`、角丸 `{{radius}}`、フォント {{font}}、ホバーで {{behavior}}"
-- **カード作成**: "カードを作って。背景 `{{color}}`、角丸 `{{radius}}`、影 `{{shadow}}`、パディング `{{padding}}`"
-- **ヒーロー作成**: "{{ヒーロー指針一行}}"
-
-### Iteration Guide
-
-1. {{使い始めの一手}}
-2. {{2手目: 重要なルール}}
-3. {{3手目: アクセントの使い方}}
-4. {{4手目: 余白・角丸の確認}}
-
----
-
-**Source**: {{SourceURLOrInputType}} ({{抽出方法}}, {{日付}})
-**Format**: getdesign.md / awesome-design-md 準拠の9セクション構成
-**Generated for**: AIコーディングエージェント（Claude Code / Cursor / Stitch / v0 等）
-**Maintainer**: {{Owner}}
+**Source:** {{入力元（URL / 画像 / テキスト要件）}}（{{抽出方法}}、{{YYYY-MM}}）
