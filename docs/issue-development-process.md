@@ -1,8 +1,8 @@
 # Issue 開発のプロセス（issue-design → issue-implementation → epic-retrospective）
 
-3つのスキル（[`issue-design`](../issue-design/SKILL.md)、[`issue-implementation`](../issue-implementation/SKILL.md)、[`epic-retrospective`](../epic-retrospective/SKILL.md)）は、1つの Issue（または Epic の子 Issue）を、設計、実装、振り返りの順に進めるためのものである。前のスキルの成果物を、次のスキルが読む。振り返りでスキルや規則を直し、次の子 Issue で同じ指標を比べる。
+3つのスキル（[`issue-design`](../skills/issue-design/SKILL.md)、[`issue-implementation`](../skills/issue-implementation/SKILL.md)、[`epic-retrospective`](../skills/epic-retrospective/SKILL.md)）は、1つの Issue（または Epic の子 Issue）を、設計、実装、振り返りの順に進めるためのものである。前のスキルの成果物を、次のスキルが読む。振り返りでスキルや規則を直し、次の子 Issue で同じ指標を比べる。
 
-[`change-impact-detection`](../change-impact-detection/SKILL.md) は、この流れの外側で、直し漏れをテストで検知する対応を Git 履歴から探す。どこで使うかは「change-impact-detection を入れる場所」の節に書いた。
+[`change-impact-detection`](../skills/change-impact-detection/SKILL.md) は、この流れの外側で、直し漏れをテストで検知する対応を Git 履歴から探す。どこで使うかは「change-impact-detection を入れる場所」の節に書いた。
 
 ## 流れの概要
 
