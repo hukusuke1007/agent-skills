@@ -7,6 +7,61 @@ Claude Code や Codex などの AI コーディングエージェントで再利
 > [!NOTE]
 > ほとんどのスキルは日本語で書かれています（`SKILL.md` の本文、想定している依頼文、出力する文書）。`flutter-riverpod-arch` は英語です。
 
+## スキルを使うと得られるもの
+
+図は左から右へ、手元にあるもの、スキル（青）、スキルが残すもの、の順に読みます。各スキルが何を作るように書かれているかを示したもので、効果を測定した結果ではありません。
+
+### Issue からマージまで
+
+3つのスキルで1つのループになり、`change-impact-detection` がそこへ Issue を足します。コードを書く前に設計を固め、PR は検査が通ってから出し、1つの Issue でうまくいかなかった点は、次の Issue を始める前にスキル・規則・スクリプトで直します。流れの詳細は [docs/issue-development-process.md](./docs/issue-development-process.md) にあります。
+
+```mermaid
+flowchart LR
+    Issue(["Issue"]) --> Design["issue-design"]
+    Design --> DesignOut["設計書と動作確認チェックリスト<br/>未決のことを残さずに実装へ進む"]
+    DesignOut --> Impl["issue-implementation"]
+    Impl --> ImplOut["作業の単位ごとに1つの PR<br/>検査が全部通ったときだけ push<br/>最後のマージの後に動作確認"]
+    ImplOut --> Retro["epic-retrospective"]
+    Retro --> RetroOut["工程ごとに見つけた問題<br/>直したスキル・規則・スクリプト"]
+    RetroOut -. "次の Issue は<br/>直した状態から始まる" .-> Design
+    History(["Git の履歴"]) --> Impact["change-impact-detection"]
+    Impact --> ImpactOut["直し漏れがあると失敗する<br/>テスト・型・lint の対応"]
+    ImpactOut -. "Issue にする" .-> Design
+
+    classDef skill fill:#dbeafe,stroke:#2563eb,color:#111827
+    class Design,Impl,Retro,Impact skill
+```
+
+### コードベースでの作業
+
+```mermaid
+flowchart LR
+    A1(["レビューする PR / MR"]) --> S1["pr-review"] --> O1["図つきのレビュー資料<br/>コメント案（投稿は指示があってから）"]
+    A2(["コードを書く作業全般"]) --> S2["coding-rules"] --> O2["小さく、検証済みの変更<br/>コメントが無くても読めるコード"]
+    A3(["初めて触るコードベース"]) --> S3["codebase-onboarding"] --> O3["docs/ に置く設計の文書<br/>根拠は ファイル:行 で示す"]
+    A4(["コードベースと memory MCP"]) --> S4["knowledge-graph-init"] --> O4["モジュールと依存関係を<br/>登録した知識グラフ"]
+    A5(["長くなった AGENTS.md / CLAUDE.md"]) --> S5["claude-md-manager"] --> O5["50行ほどの本体<br/>詳細は rules/ に分割"]
+    A6(["Flutter の機能追加"]) --> S6["flutter-riverpod-arch"] --> O6["UI → Use Case → Repository に<br/>沿ったコードとテスト"]
+    A7(["ログインのある新しい Web アプリ"]) --> S7["nextjs-better-auth-postgres-docker"] --> O7["Docker で動くローカル環境<br/>Cloud Run へのデプロイ手順"]
+
+    classDef skill fill:#dbeafe,stroke:#2563eb,color:#111827
+    class S1,S2,S3,S4,S5,S6,S7 skill
+```
+
+### デザイン・メディア・コンプライアンス
+
+```mermaid
+flowchart LR
+    B1(["URL・画像・テキストの要件"]) --> T1["design-md-generator"] --> P1["公式の lint で検証した<br/>DESIGN.md"]
+    B2(["プロンプト"]) --> T2["nano-banana-image-gen"] --> P2["生成・編集した PNG 画像"]
+    B3(["大きな画像"]) --> T3["image-compressor"] --> P3["リサイズ・圧縮した画像"]
+    B4(["動画・音声ファイル"]) --> T4["media-transcriber"] --> P4["タイムスタンプ付きの全文<br/>別ファイルの要約"]
+    B5(["事業での AI 利用についての質問"]) --> T5["meti-ai-guideline"] --> P5["ガイドラインを根拠にした OK/NG の回答<br/>チェックリスト"]
+
+    classDef skill fill:#dbeafe,stroke:#2563eb,color:#111827
+    class T1,T2,T3,T4,T5 skill
+```
+
 ## インストール
 
 このリポジトリのスキルをすべてインストールします:
