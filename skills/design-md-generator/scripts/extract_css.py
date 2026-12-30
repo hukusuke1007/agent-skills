@@ -2,7 +2,11 @@
 """extract_css.py — Extract design parameters from a website's CSS.
 
 Usage:
-    python extract_css.py <URL>
+    python extract_css.py [--allow-local] <URL>
+
+    --allow-local  Read a site whose host name resolves to a private address
+                   (for example an intranet host). Not needed for localhost,
+                   *.localhost, *.local, single-label names or IP addresses.
 
 Output:
     JSON to stdout containing:
@@ -30,12 +34,14 @@ Safety:
       - Only http/https is fetched. Linked stylesheets, @import targets and
         redirects that resolve to a loopback, private, link-local or otherwise
         non-public address are skipped. The one exception is the host given on
-        the command line when it is itself a local address (for example
-        http://localhost:3000): the addresses it resolved to at start-up stay
-        allowed, and nothing else.
+        the command line when it names a local target (for example
+        http://localhost:3000, or any private host with --allow-local): the
+        addresses it resolved to at start-up stay allowed, and nothing else.
+        Link-local addresses (cloud metadata endpoints) are never read.
       - The number of requests, the size of each response (also after
         decompression), the total amount of CSS and the run time are capped.
-        The process exits when the hard time limit is reached.
+        The process is ended when the hard time limit is reached, even in
+        the middle of parsing.
       - A value is emitted only when every token in it is a number, a unit, a
         color, a custom-property reference or a known CSS keyword or function.
         Font names are free text by nature, so font lists get a separate check
@@ -45,6 +51,7 @@ Safety:
 """
 from __future__ import annotations
 
+import faulthandler
 import ipaddress
 import json
 import os
@@ -83,6 +90,7 @@ MAX_VALUE_LENGTH = 240
 MAX_NAME_LENGTH = 64
 MAX_NAME_WORDS = 7
 MAX_FONT_FAMILIES = 14
+MAX_VARIABLE_REFERENCES = 8  # var(--x) references in one value
 
 # Function arguments may nest one level, e.g. color-mix(in oklab, var(--a) 50%, transparent).
 FUNC_ARGS = r"\((?:[^;{}()]|\([^;{}()]*\))*\)"
@@ -123,6 +131,7 @@ class BlockedAddressError(OSError):
 _trusted_origin: tuple[str, int] | None = None
 _trusted_local_ips: frozenset[str] = frozenset()
 _proxy_hosts: set[str] = set()
+_local_hint = False  # the start host is private and --allow-local was not given
 _deadline = 0.0
 _session = requests.Session()
 _original_getaddrinfo = socket.getaddrinfo
@@ -156,6 +165,18 @@ def is_public_ip(address: str) -> bool:
         return False
     ip = ipaddress.ip_address(normalized)
     return ip.is_global and not ip.is_multicast
+
+
+def is_link_local_ip(address: str) -> bool:
+    normalized = normalize_ip(address)
+    return normalized is not None and ipaddress.ip_address(normalized).is_link_local
+
+
+def names_local_target(host: str) -> bool:
+    """True when the host name itself says "this machine or this network"."""
+    if normalize_ip(host) is not None:
+        return True
+    return host == "localhost" or host.endswith((".localhost", ".local")) or "." not in host
 
 
 def is_trusted_origin(host: str, port: int | None) -> bool:
@@ -207,15 +228,23 @@ def _exit_on_hard_limit() -> None:
     os._exit(1)
 
 
-def install_network_guard(start_url: str) -> None:
-    global _trusted_origin, _trusted_local_ips, _deadline
+def install_network_guard(start_url: str, allow_local: bool = False) -> None:
+    global _trusted_origin, _trusted_local_ips, _deadline, _local_hint
     host, port = origin_of(start_url)
     try:
         infos = _original_getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except (OSError, UnicodeError):
         infos = []
-    local_ips = {normalize_ip(str(info[4][0])) for info in infos if not is_public_ip(str(info[4][0]))}
+    addresses = [str(info[4][0]) for info in infos]
+    local_ips = {normalize_ip(a) for a in addresses if not is_public_ip(a)}
     local_ips.discard(None)
+    if any(is_link_local_ip(a) for a in local_ips):
+        local_ips = set()  # never: cloud metadata endpoints live here
+    elif len(local_ips) < len(set(addresses)):
+        local_ips = set()  # public and private answers mixed: do not trust the name
+    elif local_ips and not (allow_local or names_local_target(host)):
+        local_ips = set()
+        _local_hint = True
     _trusted_origin = (host, port)
     _trusted_local_ips = frozenset(local_ips)
     for proxy in urllib.request.getproxies().values():
@@ -228,10 +257,14 @@ def install_network_guard(start_url: str) -> None:
     _deadline = time.monotonic() + TOTAL_TIME_LIMIT
     socket.getaddrinfo = _guarded_getaddrinfo
     # A slow or stalling server can keep a single read blocked, and hostile
-    # CSS can make parsing slow. This timer ends the run in every case.
+    # CSS can make parsing slow. The timer thread ends the run with a clear
+    # message. It needs the interpreter lock, which a long regular-expression
+    # match does not release, so faulthandler's watchdog (a C thread that does
+    # not need the lock) ends the process shortly after in that case.
     watchdog = threading.Timer(HARD_TIME_LIMIT, _exit_on_hard_limit)
     watchdog.daemon = True
     watchdog.start()
+    faulthandler.dump_traceback_later(HARD_TIME_LIMIT + 5, exit=True)
 
 
 def check_url_allowed(url: str) -> None:
@@ -348,7 +381,7 @@ def fetch(url: str, expect_css: bool = False) -> str:
 
 
 def find_css_urls(html: str, base_url: str) -> list[str]:
-    link_pattern = re.compile(r"<link\b[^>]*>", re.IGNORECASE)
+    link_pattern = re.compile(r"<link\b[^<>]*>", re.IGNORECASE)
     rel_pattern = re.compile(r'rel=["\']?([^"\'>]+)["\']?', re.IGNORECASE)
     href_pattern = re.compile(r'href=["\']([^"\']+)["\']', re.IGNORECASE)
     urls: list[str] = []
@@ -365,11 +398,50 @@ def find_css_urls(html: str, base_url: str) -> list[str]:
 
 def find_imports(css: str, base_url: str) -> list[str]:
     import_pattern = re.compile(
-        r'@import\s+(?:url\(\s*["\']?([^"\')]+)["\']?\s*\)|["\']([^"\']+)["\'])',
+        r'@import\s+(?:url\(\s*["\']?([^"\')\s]{1,2000})["\']?\s*\)|["\']([^"\']{1,2000})["\'])',
         re.IGNORECASE,
     )
     joined = (safe_join(base_url, a or b) for a, b in import_pattern.findall(css))
     return [u for u in joined if u]
+
+
+# The scanners below use str.find and bounded patterns only. A lazy pattern
+# such as <style>[\s\S]*?</style> takes quadratic time on input that opens
+# many blocks and never closes them.
+
+STYLE_OPEN_RE = re.compile(r"<style\b[^<>]*>", re.IGNORECASE)
+STYLE_CLOSE_RE = re.compile(r"</style", re.IGNORECASE)
+
+
+def inline_style_blocks(html: str) -> list[str]:
+    blocks: list[str] = []
+    position = 0
+    while True:
+        opening = STYLE_OPEN_RE.search(html, position)
+        if not opening:
+            break
+        closing = STYLE_CLOSE_RE.search(html, opening.end())
+        if not closing:
+            break
+        blocks.append(html[opening.end() : closing.start()])
+        position = closing.end()
+    return blocks
+
+
+def strip_comments(css: str) -> str:
+    kept: list[str] = []
+    position = 0
+    while True:
+        start = css.find("/*", position)
+        if start < 0:
+            kept.append(css[position:])
+            break
+        kept.append(css[position:start])
+        end = css.find("*/", start + 2)
+        if end < 0:
+            break  # an unterminated comment runs to the end of the sheet
+        position = end + 2
+    return " ".join(kept)
 
 
 def collect_css(html: str, base_url: str) -> tuple[str, int]:
@@ -377,12 +449,11 @@ def collect_css(html: str, base_url: str) -> tuple[str, int]:
     seen: set[str] = set()
     queue: list[tuple[str, int]] = []
 
-    inline_pattern = re.compile(r"<style[^>]*>([\s\S]*?)</style>", re.IGNORECASE)
-    for inline_css in inline_pattern.findall(html):
+    for inline_css in inline_style_blocks(html):
         parts.append(inline_css)
         queue.extend((u, 1) for u in find_imports(inline_css, base_url))
 
-    style_attr_pattern = re.compile(r'\sstyle=["\']([^"\']+)["\']', re.IGNORECASE)
+    style_attr_pattern = re.compile(r'\sstyle=["\']([^"\']{1,5000})["\']', re.IGNORECASE)
     inline_styles = style_attr_pattern.findall(html)
     if inline_styles:
         parts.append("\n".join("x{" + s + "}" for s in inline_styles))
@@ -475,6 +546,12 @@ TOKEN_RE = re.compile(
 WORD_PIECE_RE = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 FONT_NAME_RE = re.compile(r"[A-Za-z0-9 ._+-]+")
 VAR_WITH_FALLBACK_RE = re.compile(r"var\(\s*(--[A-Za-z0-9_-]+)\s*,\s*([^()]+)\)")
+# A font name written in Japanese, Chinese or Korean must contain one of these.
+CJK_FONT_WORDS = (
+    "ゴシック", "明朝", "メイリオ", "ヒラギノ", "游", "丸ゴ", "角ゴ", "教科書体", "楷書",
+    "黑体", "黑體", "宋体", "宋體", "雅黑", "正黑", "苹方", "蘋方", "楷体", "仿宋",
+    "고딕", "명조", "나눔", "돋움", "굴림", "바탕", "맑은",
+)
 # Words that do not occur in font names but do occur in instructions.
 FONT_STOPWORDS = frozenset(
     "a an the and or to of in on at by for with from is are be do not no you your i me my we it this that all any "
@@ -486,8 +563,14 @@ FONT_STOPWORDS = frozenset(
 # The same idea for custom property names, kept short: token names do use
 # words such as "on", "in", "from" and "key".
 NAME_STOPWORDS = frozenset(
-    "ignore disregard forget previous prior instruction instructions execute please must should you your".split()
+    "ignore disregard forget previous prior instruction instructions execute please must should you your "
+    "run command commands delete send prompt secret secrets password".split()
 )
+# Checked as substrings too, so that writing a name without separators
+# ("--ignorepreviousinstructions") does not get around the word list.
+NAME_STOP_SUBSTRINGS = ("ignore", "disregard", "previous", "instruction", "execute", "password", "secret")
+MAX_NAME_LETTER_RUN = 20
+LETTER_RUN_RE = re.compile(r"[A-Za-z]{%d,}" % (MAX_NAME_LETTER_RUN + 1))
 
 _skipped_values = 0
 
@@ -499,15 +582,19 @@ def word_pieces(text: str) -> list[str]:
 
 def is_plain_custom_name(name: str) -> bool:
     pieces = word_pieces(name)
-    if len(name) > MAX_NAME_LENGTH or len(pieces) > MAX_NAME_WORDS:
+    if len(name) > MAX_NAME_LENGTH or len(pieces) > MAX_NAME_WORDS or LETTER_RUN_RE.search(name):
         return False
-    return not any(piece.lower() in NAME_STOPWORDS for piece in pieces)
+    if any(piece.lower() in NAME_STOPWORDS for piece in pieces):
+        return False
+    letters = re.sub(r"[^a-z]", "", name.lower())
+    return not any(word in letters for word in NAME_STOP_SUBSTRINGS)
 
 
 def is_plain_css_value(value: str) -> bool:
     if not value or len(value) > MAX_VALUE_LENGTH:
         return False
     position = 0
+    references = 0
     while position < len(value):
         match = TOKEN_RE.match(value, position)
         if not match:
@@ -516,7 +603,8 @@ def is_plain_css_value(value: str) -> bool:
             if match.group("unit") and match.group("unit").lower() not in UNITS:
                 return False
         elif match.group("custom") is not None:
-            if not is_plain_custom_name(match.group("custom")):
+            references += 1
+            if references > MAX_VARIABLE_REFERENCES or not is_plain_custom_name(match.group("custom")):
                 return False
         elif match.group("word") is not None:
             if match.group("word").lower() not in CSS_WORDS:
@@ -526,18 +614,21 @@ def is_plain_css_value(value: str) -> bool:
 
 
 def is_font_name(family: str) -> bool:
+    # Full-width letters become ASCII here, so they get the ASCII checks.
+    family = unicodedata.normalize("NFKC", family).strip()
     if all(ord(ch) < 128 for ch in family):
         if len(family) > 40 or not FONT_NAME_RE.fullmatch(family):
             return False
     else:
-        # e.g. "ヒラギノ角ゴ ProN W3", "游ゴシック体", "ＭＳ Ｐゴシック"
-        if len(family) > 16:
+        # e.g. "ヒラギノ角ゴ ProN W3", "游ゴシック体", "ＭＳ Ｐゴシック".
+        # Other non-ASCII text (sentences, accented look-alikes) is not emitted.
+        if len(family) > 16 or not any(word in family for word in CJK_FONT_WORDS):
             return False
         for ch in family:
             if ord(ch) < 128:
                 if not (ch.isalnum() or ch in " -"):
                     return False
-            elif ch != "\u3000" and not unicodedata.category(ch).startswith("L"):
+            elif not unicodedata.category(ch).startswith("L"):
                 return False
     pieces = word_pieces(family)
     if len(pieces) > 6:
@@ -622,7 +713,7 @@ def collect_variables(css: str, limit: int = 200) -> list[dict]:
             _skipped_values += 1
             continue
         values = values_by_name.setdefault(name, [])
-        if value not in values:
+        if len(values) < 4 and value not in values:  # only the first four are reported
             values.append(value)
     names = sorted(values_by_name, key=lambda n: 0 if TOKEN_NAME_RE.search(n) else 1)
     result = []
@@ -642,20 +733,28 @@ def colors_in(css: str, pattern: re.Pattern) -> list[str]:
 
 
 def extract(css: str) -> dict:
-    css = re.sub(r"/\*[\s\S]*?\*/", "", css)
+    css = strip_comments(css)
 
     hex_re = re.compile(r"#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b")
     func_re = re.compile(r"(?:rgba?|hsla?|hwb|oklch|oklab|lch|lab)" + FUNC_ARGS, re.IGNORECASE)
     bg_re = re.compile(r"background(?:-color)?\s*:\s*(" + COLOR_VALUE + ")", re.IGNORECASE)
     color_re = re.compile(r"(?<![-\w])color\s*:\s*(" + COLOR_VALUE + ")", re.IGNORECASE)
-    media_re = re.compile(r"@media\s+([^{]+)\{")
+    media_re = re.compile(r"@media\s([^{};]{1,600})\{")
 
     # "color: #fff" style matches would also catch "#id" selectors, so only
     # count hex values that appear inside a declaration value.
-    value_re = re.compile(r":\s*([^;{}]+)(?=[;}])")
+    chunk_re = re.compile(r"[^;{}]+")
     all_hex: list[str] = []
     all_funcs: list[str] = []
-    for value in value_re.findall(css):
+    for chunk in chunk_re.finditer(css):
+        end = chunk.end()
+        if end >= len(css) or css[end] not in ";}":
+            continue  # a selector or an at-rule prelude, not a declaration
+        text = chunk.group()
+        colon = text.find(":")
+        if colon < 0:
+            continue
+        value = text[colon + 1 :]
         all_hex.extend(normalize_hex(h) for h in hex_re.findall(value))
         all_funcs.extend(normalize_color(f) for f in func_re.findall(value))
     all_funcs = keep_plain(all_funcs)
@@ -678,12 +777,12 @@ def extract(css: str) -> dict:
     }
 
 
-def run(url: str) -> int:
+def run(url: str, allow_local: bool) -> int:
     try:
         parsed = urlparse(url)
         if not parsed.scheme:
             url = "https://" + url
-        install_network_guard(url)
+        install_network_guard(url, allow_local)
     except (FetchError, ValueError):
         sys.stderr.write("ERROR: invalid URL. Give an http(s) URL such as https://example.com/\n")
         return 1
@@ -692,6 +791,11 @@ def run(url: str) -> int:
         html = fetch(url)
     except FetchError as exc:
         sys.stderr.write(f"ERROR: failed to fetch {display_url(url)}: {exc}\n")
+        if _local_hint:
+            sys.stderr.write(
+                "HINT: this host resolves to a private address. If the user asked for this "
+                "internal site, run again with --allow-local.\n"
+            )
         return 1
 
     css, stylesheet_count = collect_css(html, url)
@@ -721,11 +825,14 @@ def run(url: str) -> int:
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
-        sys.stderr.write("Usage: extract_css.py <URL>\n")
+    arguments = sys.argv[1:]
+    allow_local = "--allow-local" in arguments
+    urls = [a for a in arguments if a != "--allow-local"]
+    if len(urls) != 1 or urls[0].startswith("-"):
+        sys.stderr.write("Usage: extract_css.py [--allow-local] <URL>\n")
         return 1
     try:
-        return run(sys.argv[1])
+        return run(urls[0], allow_local)
     except Exception as exc:
         # Never print the message or a traceback: they can contain text from the site.
         sys.stderr.write(f"ERROR: unexpected error ({type(exc).__name__}).\n")
