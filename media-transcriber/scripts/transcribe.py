@@ -9,7 +9,7 @@
   --word-level          単語ごとに1行
   --segment-seconds N   N秒ごとに行を区切る
   --sentence            文（センテンス）単位で区切る（句読点検出＋上限秒cap）
-  （未指定）            Whisper自然分割（デフォルト、30秒ウィンドウ/VAD）
+  （未指定）            Whisper自然分割（デフォルト。Whisperが返すセグメントをそのまま使う）
 
 例:
   python transcribe.py meeting.mp4                         # 自然分割（デフォルト）
@@ -88,7 +88,7 @@ except ImportError:
     print(
         "エラー: openai-whisper がインストールされていません。\n"
         "  pip install -U openai-whisper\n"
-        "また ffmpeg も必要です: brew install ffmpeg",
+        "また ffmpeg も必要です（macOS: brew install ffmpeg / Ubuntu: sudo apt install ffmpeg）",
         file=sys.stderr,
     )
     sys.exit(1)

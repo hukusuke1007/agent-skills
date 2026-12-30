@@ -2,8 +2,10 @@
 name: media-transcriber
 description: 動画/音声ファイルをタイムスタンプ付きで文字起こしし、要約まで行うスキル。「動画を文字起こしして」「この音声を要約して」「会議の録画をまとめて」「mp4を文字起こしして要約して」「インタビュー音声から議事録作って」などのリクエストで使用する。OpenAI Whisper（ローカル）でタイムスタンプ付き全文mdを生成し、Claude自身がその全文を読んで要約mdを別ファイルで書き出す。出力先はプロジェクトルート直下（`TRANSCRIPT_OUTPUT_PATH` で変更可）。
 license: MIT
-author: shohei
-version: 1.1.0
+compatibility: Python 3.8 以上、openai-whisper、ffmpeg が必要。初回はモデルのダウンロードにネットワークアクセスが必要
+metadata:
+  author: shohei
+  version: "1.2.0"
 ---
 
 # 動画/音声 文字起こし + 要約
@@ -17,52 +19,54 @@ version: 1.1.0
 1. ユーザーが指定したファイルパスを確定する（ドラッグ&ドロップ時は引用符で囲む）
 2. 以下のコマンドで文字起こしを実行:
 
-基本（推奨デフォルト: `turbo` = large-v3-turbo + Whisper自然分割）:
+   基本（推奨デフォルト: `turbo` = large-v3-turbo + Whisper自然分割）:
 
-```bash
-python .claude/skills/media-transcriber/scripts/transcribe.py "入力ファイル" --language ja
-```
+   ```bash
+   python .claude/skills/media-transcriber/scripts/transcribe.py "入力ファイル" --language ja
+   ```
 
-最高精度（固有名詞多い議事録・重要案件）:
+   最高精度（固有名詞多い議事録・重要案件）:
 
-```bash
-python .claude/skills/media-transcriber/scripts/transcribe.py "入力ファイル" --model large-v3 --language ja
-```
+   ```bash
+   python .claude/skills/media-transcriber/scripts/transcribe.py "入力ファイル" --model large-v3 --language ja
+   ```
 
-軽量・高速（下書き用途）:
+   軽量・高速（下書き用途）:
 
-```bash
-python .claude/skills/media-transcriber/scripts/transcribe.py "入力ファイル" --model base --language ja
-```
+   ```bash
+   python .claude/skills/media-transcriber/scripts/transcribe.py "入力ファイル" --model base --language ja
+   ```
 
-N秒ごとに強制区切り（約5秒刻みで拾いたい）:
+   N秒ごとに強制区切り（約5秒刻みで拾いたい）:
 
-```bash
-python .claude/skills/media-transcriber/scripts/transcribe.py "入力ファイル" --language ja --segment-seconds 5
-```
+   ```bash
+   python .claude/skills/media-transcriber/scripts/transcribe.py "入力ファイル" --language ja --segment-seconds 5
+   ```
 
-文（センテンス）単位で区切る（句読点検出＋最大60秒cap）:
+   文（センテンス）単位で区切る（句読点検出＋最大60秒cap）:
 
-```bash
-python .claude/skills/media-transcriber/scripts/transcribe.py "入力ファイル" --language ja --sentence
-```
+   ```bash
+   python .claude/skills/media-transcriber/scripts/transcribe.py "入力ファイル" --language ja --sentence
+   ```
 
-単語ごと（発話タイミング分析用、行数が大量に増えるので注意）:
+   単語ごと（発話タイミング分析用、行数が大量に増えるので注意）:
 
-```bash
-python .claude/skills/media-transcriber/scripts/transcribe.py "入力ファイル" --language ja --word-level
-```
+   ```bash
+   python .claude/skills/media-transcriber/scripts/transcribe.py "入力ファイル" --language ja --word-level
+   ```
 
-1. 出力された全文md (`<プロジェクトルート>/YYYYMMDD_HHMMSS_{basename}.md`) を `Read` で読む
-2. 全文の内容を踏まえて、Claude自身が **要約md を `Write` で作成する**。ファイル名は `YYYYMMDD_HHMMSS_{basename}_summary.md`（全文mdと同じタイムスタンプ・同じディレクトリ）。要約の構成は下記「要約mdテンプレ」を既定とし、ユーザー指示があればそれに従う
-3. 全文mdと要約mdの両パスをユーザーに報告する
+3. 出力された全文md (`<プロジェクトルート>/YYYYMMDD_HHMMSS_{basename}.md`) を `Read` で読む
+4. 全文の内容を踏まえて、Claude自身が **要約md を `Write` で作成する**。ファイル名は `YYYYMMDD_HHMMSS_{basename}_summary.md`（全文mdと同じタイムスタンプ・同じディレクトリ）。要約の構成は下記「要約mdテンプレ」を既定とし、ユーザー指示があればそれに従う
+5. 全文mdと要約mdの両パスをユーザーに報告する
+
+スクリプトのパスは、スキルをインストールした場所に合わせて読み替える（例: `.agents/skills/media-transcriber/scripts/transcribe.py`）。長い音声は時間がかかるため、数十分以上のファイルではバックグラウンド実行にするか、タイムアウトを長く取る。
 
 ## 引数
 
 | 引数                     | 説明                                                                                    | デフォルト  |
 | ------------------------ | --------------------------------------------------------------------------------------- | ----------- |
 | `file`                   | 入力音声/動画ファイルパス（必須）                                                       | —           |
-| `--model`                | whisperモデル名 (`tiny` / `base` / `small` / `medium` / `large-v3` / `turbo`)           | `turbo`     |
+| `--model`                | whisperモデル名 (`tiny` / `base` / `small` / `medium` / `large-v2` / `large-v3` / `turbo`) | `turbo`     |
 | `--language`             | 言語コード（例: `ja`, `en`）。未指定時は自動検出                                        | auto-detect |
 | `--output-format`        | 出力フォーマット (`md` / `json`)                                                        | `md`        |
 | `--segment-seconds`      | N秒ごとに行を区切る                                                                     | 未指定      |
@@ -93,8 +97,9 @@ TRANSCRIPT_OUTPUT_PATH=transcripts
 # 文字起こし: meeting_20260421.mp4
 
 - 元ファイル: /path/to/meeting_20260421.mp4
-- モデル: medium
+- モデル: turbo
 - 言語: ja (auto-detected)
+- 分割粒度: natural segments (whisper)
 - 実行日時: 2026-04-21 14:30:00
 - 総尺: 00:45:12
 
@@ -159,9 +164,12 @@ Claude がこのテンプレを既定の骨格として書き出す:
 | `turbo`    | ~1.5GB | 高速   | 高 (v2相当) | **推奨デフォルト**（日本語・汎用） |
 | `large-v3` | ~3GB   | 遅い   | 最高        | 固有名詞多め・重要な議事録         |
 
-**2025年の実測比較**では日本語用途で `turbo` (large-v3-turbo) が speed/accuracy のバランス最優秀。`medium` とメモリ・速度が同等で精度は同等以上なので、通常 `turbo` を第一選択に。最高精度が必要なときのみ `large-v3`。
+日本語用途では `turbo` (large-v3-turbo) が速度と精度のバランスがよい。`medium` とメモリ・速度が同等で精度は同等以上なので、通常 `turbo` を第一選択にする。最高精度が必要なときのみ `large-v3`。
 
-初回実行時はモデルが `~/.cache/whisper/` にダウンロードされる（1回だけ）。`turbo` は約1.5GB。
+- `turbo` は翻訳（`task=translate`）の学習をしていない。このスクリプトは文字起こし専用なので影響しないが、音声を英語に翻訳したい場合は `turbo` 以外を使う。
+- `.en` 付きのモデル（`base.en` など）は英語専用。日本語の音声には使わない。
+- 初回実行時はモデルが `~/.cache/whisper/` にダウンロードされる（1回だけ）。`turbo` は約1.5GB、`large-v3` は約3GB。
+- 2026年12月時点で openai-whisper の最新版は `20250625` で、上のモデル構成から変わっていない。
 
 ## 依存パッケージ確認
 
@@ -174,5 +182,7 @@ pip install -U openai-whisper python-dotenv
 ffmpeg が別途必要（whisper が内部で呼ぶ）:
 
 ```bash
-brew install ffmpeg
+brew install ffmpeg          # macOS
+sudo apt install ffmpeg      # Ubuntu / Debian
+winget install Gyan.FFmpeg   # Windows
 ```
