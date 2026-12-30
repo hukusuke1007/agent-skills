@@ -2,7 +2,7 @@
 
 **English** | [日本語](./README.ja.md)
 
-Reusable [agent skills](https://agentskills.io) for Claude Code, Codex, and other AI coding agents. They cover an issue-driven development workflow, PR review, codebase onboarding, framework-specific architecture guides, and a few design and media utilities.
+A collection of reusable [agent skills](https://agentskills.io) for Claude Code, Codex, and other AI coding agents.
 
 > [!NOTE]
 > Most skills are written in Japanese (the `SKILL.md` body, the prompts they expect, and the documents they produce). `flutter-riverpod-arch` is written in English.
@@ -56,7 +56,7 @@ All skills live in [`skills/`](./skills), one directory per skill.
 | --- | --- |
 | [`codebase-onboarding`](./skills/codebase-onboarding/SKILL.md) | Analyzes any codebase, whatever the language or framework, and writes the results to `docs/`: C4 diagrams, dependency graph, domain model, feature inventory, user-flow traces backed by `file:line` references, technical-debt inventory, feature implementation guide and onboarding guide. |
 | [`knowledge-graph-init`](./skills/knowledge-graph-init/SKILL.md) | Builds an initial architecture knowledge graph in the memory MCP server (`@modelcontextprotocol/server-memory`), registering modules and their dependencies as entities and relations. Requires the memory MCP server (see [Setup](#knowledge-graph-init)). |
-| [`claude-md-manager`](./skills/claude-md-manager/SKILL.md) | Keeps `AGENTS.md` / `CLAUDE.md` small and modular: the main file stays under about 50 lines and detailed rules move to `rules/`. `AGENTS.md` holds the content and `CLAUDE.md` is a symbolic link, so several agents share the same instructions. |
+| [`claude-md-manager`](./skills/claude-md-manager/SKILL.md) | Keeps `AGENTS.md` / `CLAUDE.md` small and modular: the main file stays under about 50 lines and detailed rules move to `rules/`. `AGENTS.md` holds the content, so several agents share the same instructions. |
 
 ### Framework guides
 
@@ -172,6 +172,8 @@ Create `CLAUDE.md` as a symbolic link to `AGENTS.md` so that Claude Code, Codex 
 ln -s AGENTS.md CLAUDE.md
 ```
 
+Claude Code v2.1.277 and later also reads `AGENTS.md` directly when the project has no `CLAUDE.md`, so the link is optional there. If someone works on Windows, where symbolic links are awkward, use a `CLAUDE.md` that contains the single line `@AGENTS.md` instead. The skill explains when to use which.
+
 ### image-compressor
 
 Install the dependencies:
@@ -180,7 +182,7 @@ Install the dependencies:
 pip install pillow python-dotenv
 ```
 
-Optional: choose the output directory in `.env` in your project root.
+Optional: choose the output directory in `.env` in your project root (the default is `images/compressed`).
 
 ```text
 IMAGE_COMPRESS_OUTPUT_PATH=images/compressed

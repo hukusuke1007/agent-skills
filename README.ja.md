@@ -2,7 +2,7 @@
 
 [English](./README.md) | **日本語**
 
-Claude Code や Codex などの AI コーディングエージェントで再利用できる[エージェントスキル](https://agentskills.io)集です。Issue 単位の開発の進め方、PR レビュー、コードベースの把握、フレームワークごとの設計ガイド、デザインやメディアの補助ツールを収録しています。
+Claude Code や Codex などの AI コーディングエージェントで再利用できる[エージェントスキル](https://agentskills.io)集です。
 
 > [!NOTE]
 > ほとんどのスキルは日本語で書かれています（`SKILL.md` の本文、想定している依頼文、出力する文書）。`flutter-riverpod-arch` は英語です。
@@ -56,7 +56,7 @@ npx skills update --source hukusuke1007/agent-skills
 | --- | --- |
 | [`codebase-onboarding`](./skills/codebase-onboarding/SKILL.md) | 言語・フレームワークを問わず、コードベースを分析して成果物を `docs/` に分割出力する。C4 図、依存グラフ、ドメインモデル、機能インベントリ、`ファイル:行` を根拠にしたユーザー操作フローの追跡、技術的負債インベントリ、新機能実装ガイド、オンボーディングガイドを生成する。 |
 | [`knowledge-graph-init`](./skills/knowledge-graph-init/SKILL.md) | memory MCP（`@modelcontextprotocol/server-memory`）にアーキテクチャ知識グラフを初期作成する。コードベースを調査し、モジュール構成と依存関係を entities / relations として登録する。事前に memory MCP のセットアップが必要（[セットアップ手順](#knowledge-graph-init)）。 |
-| [`claude-md-manager`](./skills/claude-md-manager/SKILL.md) | `AGENTS.md` / `CLAUDE.md` を小さく分割して管理する。本体は50行以下を目安にし、詳細なルールは `rules/` に切り出す。実体を `AGENTS.md` に置き `CLAUDE.md` をシンボリックリンクにして、複数のエージェントで指示を共通化する。 |
+| [`claude-md-manager`](./skills/claude-md-manager/SKILL.md) | `AGENTS.md` / `CLAUDE.md` を小さく分割して管理する。本体は50行以下を目安にし、詳細なルールは `rules/` に切り出す。実体を `AGENTS.md` に置いて、複数のエージェントで指示を共通化する。 |
 
 ### フレームワークのガイド
 
@@ -172,6 +172,8 @@ Claude Code や Cursor などの AI コーディングツールは、`.env` を�
 ln -s AGENTS.md CLAUDE.md
 ```
 
+Claude Code v2.1.277 以降は、プロジェクトに `CLAUDE.md` が無ければ `AGENTS.md` を直接読むため、このリンクは必須ではありません。Windows で作業する人がいる場合はシンボリックリンクが扱いにくいので、代わりに `@AGENTS.md` の1行だけを書いた `CLAUDE.md` を置きます。使い分けはスキルの中で説明しています。
+
 ### image-compressor
 
 依存パッケージのインストール:
@@ -180,7 +182,7 @@ ln -s AGENTS.md CLAUDE.md
 pip install pillow python-dotenv
 ```
 
-任意設定です。出力先ディレクトリは、プロジェクトルートの `.env` で指定できます。
+任意設定です。出力先ディレクトリは、プロジェクトルートの `.env` で指定できます（デフォルトは `images/compressed`）。
 
 ```text
 IMAGE_COMPRESS_OUTPUT_PATH=images/compressed
