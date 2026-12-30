@@ -7,6 +7,61 @@ A collection of reusable [agent skills](https://agentskills.io) for Claude Code,
 > [!NOTE]
 > Most skills are written in Japanese (the `SKILL.md` body, the prompts they expect, and the documents they produce). `flutter-riverpod-arch` is written in English.
 
+## What you get
+
+Each diagram reads left to right: what you start with, the skill (blue), and what it leaves you with. They show what each skill is built to produce, not measured results.
+
+### From an issue to a merged change
+
+Three skills form a loop, and `change-impact-detection` feeds it. The design is settled before any code is written, each pull request goes out only after its checks pass, and what went wrong in one issue is fixed in the skills, rules and scripts before the next one starts. The full flow is in [docs/issue-development-process.md](./docs/issue-development-process.md) (Japanese).
+
+```mermaid
+flowchart LR
+    Issue(["An issue"]) --> Design["issue-design"]
+    Design --> DesignOut["Design doc and verification checklist<br/>No open questions left before coding"]
+    DesignOut --> Impl["issue-implementation"]
+    Impl --> ImplOut["One PR per unit of work<br/>Pushed only when every check has passed<br/>Verified after the last merge"]
+    ImplOut --> Retro["epic-retrospective"]
+    Retro --> RetroOut["Problems found in each phase<br/>Skills, rules and scripts fixed"]
+    RetroOut -. "the next issue starts<br/>from the improved setup" .-> Design
+    History(["Git history"]) --> Impact["change-impact-detection"]
+    Impact --> ImpactOut["Tests, type checks and lint rules<br/>that fail when a paired change is missed"]
+    ImpactOut -. "becomes an issue" .-> Design
+
+    classDef skill fill:#dbeafe,stroke:#2563eb,color:#111827
+    class Design,Impl,Retro,Impact skill
+```
+
+### Working on a codebase
+
+```mermaid
+flowchart LR
+    A1(["A PR or MR to review"]) --> S1["pr-review"] --> O1["Review notes with diagrams<br/>Draft comments, posted only when you say so"]
+    A2(["Any coding task"]) --> S2["coding-rules"] --> O2["Small, verified changes<br/>Code readable without comments"]
+    A3(["An unfamiliar codebase"]) --> S3["codebase-onboarding"] --> O3["Architecture docs in docs/<br/>backed by file:line references"]
+    A4(["A codebase and the memory MCP server"]) --> S4["knowledge-graph-init"] --> O4["Modules and their dependencies<br/>stored as a knowledge graph"]
+    A5(["A long AGENTS.md or CLAUDE.md"]) --> S5["claude-md-manager"] --> O5["A main file of about 50 lines<br/>Details split into rules/"]
+    A6(["A Flutter feature to add"]) --> S6["flutter-riverpod-arch"] --> O6["Code and tests that follow<br/>UI → Use Case → Repository"]
+    A7(["A new web app with sign-in"]) --> S7["nextjs-better-auth-postgres-docker"] --> O7["A local Docker setup<br/>Steps to deploy to Cloud Run"]
+
+    classDef skill fill:#dbeafe,stroke:#2563eb,color:#111827
+    class S1,S2,S3,S4,S5,S6,S7 skill
+```
+
+### Design, media and compliance
+
+```mermaid
+flowchart LR
+    B1(["A URL, an image or written requirements"]) --> T1["design-md-generator"] --> P1["A DESIGN.md checked<br/>with the official linter"]
+    B2(["A text prompt"]) --> T2["nano-banana-image-gen"] --> P2["Generated or edited PNG images"]
+    B3(["Large images"]) --> T3["image-compressor"] --> P3["Resized and compressed copies"]
+    B4(["A video or audio file"]) --> T4["media-transcriber"] --> P4["A transcript with timestamps<br/>A summary in a separate file"]
+    B5(["A question about using AI in business"]) --> T5["meti-ai-guideline"] --> P5["An OK/NG answer based on the guideline<br/>Checklists"]
+
+    classDef skill fill:#dbeafe,stroke:#2563eb,color:#111827
+    class T1,T2,T3,T4,T5 skill
+```
+
 ## Install
 
 Install every skill in this repository:
