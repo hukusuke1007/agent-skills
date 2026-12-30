@@ -2,8 +2,10 @@
 name: knowledge-graph-init
 description: "アーキテクチャ知識グラフ(memory MCP / memory.jsonl)の初期作成。「知識グラフを初期化して」「memory グラフを作って」「アーキテクチャグラフを登録して」といった依頼、またはプロジェクト初期構築完了後の仕上げとして使用する。コードベースを調査し、モジュール構成と依存関係を entities / relations として登録する。"
 license: MIT
-author: shohei
-version: 1.3.0
+compatibility: memory MCP（@modelcontextprotocol/server-memory）が接続済みであること。セットアップは同梱の README.md を参照
+metadata:
+  author: shohei
+  version: "1.4.0"
 ---
 
 # knowledge-graph-init
@@ -12,6 +14,7 @@ AGENTS.md の運用ルールに従い、memory MCP（server-memory、保存先 `
 
 ## 手順
 
+0. **接続確認**: memory MCP のツール（`read_graph` など）が使えることを確認する。使えない場合は作業を始めず、同じディレクトリの [README.md](./README.md) の手順でセットアップするようユーザーに案内する。`read_graph` が保存先ディレクトリの不在でエラーになる場合は、`MEMORY_FILE_PATH` の親ディレクトリを作成してもらう（サーバーはファイルは作るがディレクトリは作らない）。
 1. **既存確認**: `read_graph` で既存グラフを確認する。既にエンティティが存在する場合は上書きせず、不足分の追加に留める（必要ならユーザーに確認）。
 2. **調査**: コードベースを読み、次の観点でモジュールを洗い出す。粒度はプロジェクトの構成に合わせる。
    - リポジトリ全体（モノレポなら 1 エンティティ。サブディレクトリ構成を observations に）
@@ -38,4 +41,6 @@ AGENTS.md の運用ルールに従い、memory MCP（server-memory、保存先 `
 ## 注意
 
 - グラフはコードから導出できる「構成・依存関係」を記録する場所。タスク管理や TODO は書かない。
+- 秘密情報（APIキー、トークン、接続文字列、個人情報）を observations に書かない。`memory.jsonl` をリポジトリにコミットして共有する運用では、そのまま公開されうる。
+- `add_observations` と `create_relations` は、存在しないエンティティ名を指定すると拒否される。relation を登録する前に、両端のエンティティを `create_entities` で登録しておく。
 - 以後の実装・調査では `search_nodes` / `open_nodes` を先に参照し、モジュールの追加・変更時にグラフも更新する（AGENTS.md 参照）。
