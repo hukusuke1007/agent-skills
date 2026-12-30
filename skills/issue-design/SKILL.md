@@ -2,8 +2,9 @@
 name: issue-design
 description: "実装を伴う Issue や Epic の子 Issue に着手する前に、要件と設計の設計書（対応前後のシーケンス図、DB、決めたこと、未決のこと、作業の単位）と動作確認チェックリストを tasks/ に作り、利用者の質問と確認を受けて設計の漏れを埋めていく手順。「#1234 の設計をして」「この Issue に着手して」「設計書を作って」「動作確認チェックリストを作って」「設計を進めて」「設計をレビューして」と頼まれたとき、またはこのスキルで tasks/ に作った Issue の設計書について利用者から質問・確認・決定を受けたときに使う。実装はしない。実装は issue-implementation、PR のレビューは pr-review を使う。"
 license: MIT
-author: shohei
-version: 1.0.0
+metadata:
+  author: shohei
+  version: "1.0.0"
 ---
 
 # Issue の設計

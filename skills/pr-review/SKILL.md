@@ -2,8 +2,9 @@
 name: pr-review
 description: "GitHubのPRとGitLabのMRをレビューし、背景、対応前後のシーケンス図、デグレード・セキュリティ・パフォーマンス・スケーラビリティ・マイグレーション・テストの確認結果、コメント案を tasks/reviews/{リポジトリ名}-{pr|mr}-{番号}/ に作成する。「PR #1234 をレビューして」「MR !567 を見て」「このプルリクエストを見て」「マージリクエストをコードレビューして」「レビュー資料を作って」のような依頼、PRやMRのURLを渡された場合、指摘の修正後の再レビューを頼まれた場合に使う。大きなPRでは複数のレビューエージェントを立ち上げる。"
 license: MIT
-author: shohei
-version: 1.0.0
+metadata:
+  author: shohei
+  version: "1.0.0"
 ---
 
 # PRレビュー
