@@ -3,6 +3,8 @@
 Next.js アプリを Google Cloud Run へデプロイするための手順です。
 データベースには Cloud SQL for PostgreSQL を使い、シークレットは Secret Manager で管理します。
 
+2026年12月時点の gcloud CLI と Cloud SQL（PostgreSQL 18 が既定のバージョン）に合わせています。課金が発生する操作を含むので、エージェントが実行する場合は、インスタンスの作成・削除とデプロイの前に利用者の確認を取ってください。
+
 ## 前提
 
 - アプリは `Dockerfile` でコンテナ化済み
@@ -17,7 +19,7 @@ Next.js アプリを Google Cloud Run へデプロイするための手順です
 2. Cloud SQL for PostgreSQL を作成する
 3. 本番用の環境変数を決める
 4. Secret Manager に secret を登録する
-5. Cloud Run のサービスアカウントに Secret Accessor 権限を付与する
+5. Cloud Run のサービスアカウントに Secret Manager と Cloud SQL の権限を付与する
 6. Cloud SQL にマイグレーションを流す
 7. GitHub リポジトリから継続デプロイする（コンソール）  ← 推奨
 8. Artifact Registry + Docker コンテナでデプロイする（CLI） ← 手動運用向け
@@ -65,12 +67,15 @@ gcloud services enable cloudbuild.googleapis.com
 
 ```bash
 gcloud sql instances create "$DB_INSTANCE_NAME" \
-  --database-version=POSTGRES_16 \
+  --database-version=POSTGRES_18 \
   --cpu=1 \
   --memory=3840MiB \
   --edition=ENTERPRISE \
   --region="$REGION"
 ```
+
+- ローカルの Docker と同じメジャーバージョンにする（[local-setup.md](local-setup.md) は `postgres:18`）。`uuidv7()` のように 18 で入った機能を使っている場合、17 以下では動かない。
+- `--edition=ENTERPRISE` を省くと、上位の Enterprise Plus エディションで作られることがある。小さな構成で始める場合は明示する。
 
 DB 作成:
 
@@ -154,32 +159,51 @@ printf '%s' 'new-value' | \
 
 ## ステップ 5: Cloud Run のサービスアカウントに権限を付与する
 
-Cloud Run が Secret Manager を読むには `roles/secretmanager.secretAccessor` が必要。
+Cloud Run のサービスが使うサービスアカウントに、次の2つのロールが必要。
 
-サービスアカウントを確認する（通常は `PROJECT_NUMBER-compute@developer.gserviceaccount.com`）:
+| ロール | 用途 |
+| ------ | ---- |
+| `roles/secretmanager.secretAccessor` | Secret Manager の secret を読む |
+| `roles/cloudsql.client` | Cloud SQL に接続する（`--add-cloudsql-instances` を使うために必要） |
+
+### 専用のサービスアカウントを作る（推奨）
+
+既定の Compute Engine サービスアカウント（`PROJECT_NUMBER-compute@developer.gserviceaccount.com`）は、プロジェクトによって権限が広すぎるか、逆に何も付いていない。サービスごとに専用のものを作る。
 
 ```bash
-gcloud iam service-accounts list
+export SERVICE_ACCOUNT_NAME="todo-app-run"
+export SERVICE_ACCOUNT="$SERVICE_ACCOUNT_NAME@$PROJECT_ID.iam.gserviceaccount.com"
+
+gcloud iam service-accounts create "$SERVICE_ACCOUNT_NAME" \
+  --display-name="Cloud Run runtime for $SERVICE_NAME"
 ```
 
-プロジェクト単位で権限付与:
+Cloud SQL への接続を許可:
 
 ```bash
 gcloud projects add-iam-policy-binding "$PROJECT_ID" \
-  --member="serviceAccount:PROJECT_NUMBER-compute@developer.gserviceaccount.com" \
-  --role="roles/secretmanager.secretAccessor"
+  --member="serviceAccount:$SERVICE_ACCOUNT" \
+  --role="roles/cloudsql.client"
 ```
 
-特定の secret にだけ付与する場合:
+使う secret にだけ読み取りを許可:
 
 ```bash
 gcloud secrets add-iam-policy-binding database-url \
-  --member="serviceAccount:PROJECT_NUMBER-compute@developer.gserviceaccount.com" \
+  --member="serviceAccount:$SERVICE_ACCOUNT" \
   --role="roles/secretmanager.secretAccessor"
 
 gcloud secrets add-iam-policy-binding better-auth-secret \
-  --member="serviceAccount:PROJECT_NUMBER-compute@developer.gserviceaccount.com" \
+  --member="serviceAccount:$SERVICE_ACCOUNT" \
   --role="roles/secretmanager.secretAccessor"
+```
+
+### 既定のサービスアカウントを使う場合
+
+`--service-account` を指定しないと、既定の Compute Engine サービスアカウントで動く。その場合は、上の2つのロールを `PROJECT_NUMBER-compute@developer.gserviceaccount.com` に付ける。プロジェクト番号は次で確認できる。
+
+```bash
+gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)'
 ```
 
 ---
@@ -196,30 +220,34 @@ gcloud auth application-default login
 
 ### 6-2. Cloud SQL Auth Proxy を起動する（別ターミナルで）
 
-参考: <https://docs.cloud.google.com/sql/docs/mysql/connect-auth-proxy>
+参考: <https://docs.cloud.google.com/sql/docs/postgres/connect-auth-proxy>
 
 ```bash
-./cloud-sql-proxy PROJECT_ID:REGION:INSTANCE_NAME --port 5432
+./cloud-sql-proxy PROJECT_ID:REGION:INSTANCE_NAME --port 5433
 ```
+
+ローカルの Docker の PostgreSQL が 5432 番を使っているので、プロキシは 5433 番で受ける。取り違えてローカルの DB に流さないように、以降のコマンドもポートを 5433 にしている。
 
 成功すると:
 
 ```
-Listening on 127.0.0.1:5432
+Listening on 127.0.0.1:5433
 The proxy has started successfully and is ready for new connections!
 ```
 
 ### 6-3. Better Auth のテーブルを作成する
 
 ```bash
-DATABASE_URL='postgres://todo_user:YOUR_PASSWORD@127.0.0.1:5432/todo_app' pnpm dlx @better-auth/cli migrate
+DATABASE_URL='postgres://todo_user:YOUR_PASSWORD@127.0.0.1:5433/todo_app' pnpm dlx auth@latest migrate --yes
 ```
+
+コマンドの前に書いた `DATABASE_URL` は、`.env.local` の値より優先される。
 
 ### 6-4. アプリ固有テーブルを作成する
 
 ```bash
 PGPASSWORD='YOUR_PASSWORD' psql \
-  "host=127.0.0.1 port=5432 dbname=todo_app user=todo_user sslmode=disable" \
+  "host=127.0.0.1 port=5433 dbname=todo_app user=todo_user sslmode=disable" \
   -f sql/init/001_create_todos.sql
 ```
 
@@ -227,7 +255,7 @@ PGPASSWORD='YOUR_PASSWORD' psql \
 
 ```bash
 PGPASSWORD='YOUR_PASSWORD' psql \
-  "host=127.0.0.1 port=5432 dbname=todo_app user=todo_user sslmode=disable" \
+  "host=127.0.0.1 port=5433 dbname=todo_app user=todo_user sslmode=disable" \
   -c '\dt'
 ```
 
@@ -248,6 +276,7 @@ Cloud Run コンソールで以下を設定:
 6. サービス名、リージョン、コンテナポート (`3000`) を設定
 7. `未認証の呼び出しを許可` を必要に応じて有効化する
 8. 追加設定:
+   - サービスアカウント: ステップ 5 で作ったもの
    - Cloud SQL 接続: `PROJECT_ID:REGION:INSTANCE_NAME`
    - 環境変数: `BETTER_AUTH_URL`, `INTERNAL_API_BASE_URL`
    - Secret Manager: `DATABASE_URL=database-url:latest`, `BETTER_AUTH_SECRET=better-auth-secret:latest`
@@ -284,10 +313,10 @@ gcloud auth configure-docker "$REGION-docker.pkg.dev"
 export IMAGE_URI="$REGION-docker.pkg.dev/$PROJECT_ID/$REPOSITORY_NAME/$IMAGE_NAME:latest"
 ```
 
-build:
+build（Cloud Run は `linux/amd64` で動く）:
 
 ```bash
-docker build -t "$IMAGE_URI" .
+docker build --platform linux/amd64 -t "$IMAGE_URI" .
 ```
 
 push:
@@ -310,11 +339,15 @@ export INSTANCE_CONNECTION_NAME="$(gcloud sql instances describe "$DB_INSTANCE_N
 gcloud run deploy "$SERVICE_NAME" \
   --image="$IMAGE_URI" \
   --region="$REGION" \
-  --platform=managed \
+  --service-account="$SERVICE_ACCOUNT" \
+  --port=3000 \
   --allow-unauthenticated \
   --add-cloudsql-instances="$INSTANCE_CONNECTION_NAME" \
   --set-secrets="DATABASE_URL=database-url:latest,BETTER_AUTH_SECRET=better-auth-secret:latest"
 ```
+
+- 8-2 で `--platform linux/amd64` を付けているのは、Apple Silicon の Mac でそのままビルドすると `linux/arm64` のイメージになり、Cloud Run で起動しないため。
+- `--allow-unauthenticated` は、サービスをインターネットに公開する指定。ログイン画面を外部に出すアプリなので付けているが、社内向けなどで公開しない場合は外す。
 
 ### 8-4. Cloud Run の URL を取得して env を更新する
 
@@ -338,14 +371,14 @@ gcloud run services update "$SERVICE_NAME" \
 ### 8-5. コード変更後の更新デプロイ
 
 ```bash
-docker build -t "$IMAGE_URI" .
+docker build --platform linux/amd64 -t "$IMAGE_URI" .
 docker push "$IMAGE_URI"
 gcloud run deploy "$SERVICE_NAME" \
   --image="$IMAGE_URI" \
-  --region="$REGION" \
-  --platform=managed \
-  --allow-unauthenticated
+  --region="$REGION"
 ```
+
+サービスアカウント、Cloud SQL 接続、secret、環境変数は前回のリビジョンの設定が引き継がれるので、指定し直さなくてよい。
 
 ---
 
@@ -416,14 +449,19 @@ gcloud artifacts repositories delete "$REPOSITORY_NAME" --location="$REGION"
 | エラー                                       | 原因                      | 対処                                  |
 | -------------------------------------------- | ------------------------- | ------------------------------------- |
 | `Permission denied on secret ...`            | Secret Accessor 権限なし  | ステップ 5 を実行する                 |
-| `connect ENOENT /cloudsql/.../.s.PGSQL.5432` | Cloud SQL 接続未設定      | `--add-cloudsql-instances` を追加する |
-| `BETTER_AUTH_URL` が不正                     | デプロイ前に URL が未確定 | ステップ 10 で URL 更新する           |
+| `connect ENOENT /cloudsql/.../.s.PGSQL.5432` | Cloud SQL 接続未設定、または `roles/cloudsql.client` なし | `--add-cloudsql-instances` を追加し、ステップ 5 のロールを確認する |
+| `BETTER_AUTH_URL` が不正                     | デプロイ前に URL が未確定 | ステップ 8-4 で URL を更新する        |
+| `exec format error` で起動しない             | `linux/arm64` のイメージを push した | `--platform linux/amd64` を付けてビルドし直す |
+| `function uuidv7() does not exist`           | Cloud SQL が PostgreSQL 17 以下 | インスタンスを `POSTGRES_18` で作るか、SQL を `gen_random_uuid()` に替える |
 
 ---
 
 ## 参考
 
 - Cloud Run deploy: <https://cloud.google.com/run/docs/deploying>
+- Cloud Run のサービス ID（サービスアカウント）: <https://docs.cloud.google.com/run/docs/securing/service-identity>
+- Cloud SQL のデータベース バージョン: <https://docs.cloud.google.com/sql/docs/postgres/db-versions>
+- Cloud SQL Auth Proxy: <https://docs.cloud.google.com/sql/docs/postgres/connect-auth-proxy>
 - Cloud SQL から Cloud Run 接続: <https://docs.cloud.google.com/sql/docs/postgres/connect-run>
 - Artifact Registry Docker: <https://docs.cloud.google.com/artifact-registry/docs/docker/store-docker-container-images>
 - Cloud Run custom domains: <https://docs.cloud.google.com/run/docs/mapping-custom-domains>

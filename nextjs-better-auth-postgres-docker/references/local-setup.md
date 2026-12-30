@@ -2,6 +2,8 @@
 
 Next.js App Router + Better Auth + PostgreSQL を Docker を使って構築するための手順です。
 
+2026年12月時点の Next.js 16.5 / Better Auth 1.7 / PostgreSQL 18 / Node.js 24 / pnpm 12 で、ステップ 1〜12 を通して動作を確認しています。
+
 ## 推奨する進め方
 
 いきなり全部 Docker に入れず、最初は `db` だけ Docker 化して、アプリはローカルで動かす方が切り分けしやすい。
@@ -19,8 +21,12 @@ Next.js App Router + Better Auth + PostgreSQL を Docker を使って構築す�
 ## ステップ 1: Next.js プロジェクトを作成する
 
 ```bash
-pnpm create next-app@latest . --ts --eslint --app --src-dir --import-alias "@/*"
+pnpm create next-app@latest . --ts --eslint --app --src-dir --import-alias "@/*" --use-pnpm --yes
 ```
+
+- `--yes` を付けると、指定していない項目（Tailwind CSS など）は既定値で作られ、対話の質問が出ない。エージェントが実行するときは必ず付ける。
+- ESLint の代わりに Biome を使う場合は `--eslint` を `--biome` に替える。
+- Node.js は 20.9 以上が必要。
 
 ---
 
@@ -31,7 +37,7 @@ pnpm create next-app@latest . --ts --eslint --app --src-dir --import-alias "@/*"
 ```yaml
 services:
   db:
-    image: postgres:16
+    image: postgres:18
     container_name: todo-postgres
     restart: unless-stopped
     environment:
@@ -41,27 +47,40 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U todo_user -d todo_app"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
 volumes:
   postgres_data:
 ```
 
+**ボリュームのマウント先に注意:**
+
+- PostgreSQL 18 以上の公式イメージは、データを `/var/lib/postgresql/18/docker` に置く。ボリュームは `/var/lib/postgresql` にマウントする。
+- PostgreSQL 17 以下のイメージを使う場合は、マウント先を `/var/lib/postgresql/data` にする。17 以下で `/var/lib/postgresql` にマウントすると、コンテナを作り直したときにデータが残らない。
+- 17 以下で作った既存のボリュームを、そのまま 18 のイメージにつなぐことはできない。ローカルの開発用データなら、ボリュームを消して作り直す。
+
 起動・確認・停止コマンド:
 
 ```bash
-# 起動
-docker compose up -d
+# 起動（healthcheck が通るまで待つ）
+docker compose up -d --wait
 
 # 確認
 docker compose ps
 
-# 停止・削除
+# 停止・削除（データは残る）
 docker compose down
 
-# ボリューム削除（データリセット）
-docker volume rm postgres_data
+# ボリュームごと削除（データリセット）
+docker compose down -v
 ```
+
+ホストの 5432 番が既に使われている場合は、`ports` を `"55432:5432"` のように変え、ステップ 4 の `DATABASE_URL` のポートも合わせる。
 
 ---
 
@@ -69,14 +88,14 @@ docker volume rm postgres_data
 
 ```bash
 pnpm add better-auth pg
-pnpm add @types/pg -D
+pnpm add -D @types/pg
 ```
 
 ---
 
 ## ステップ 4: 環境変数を設定する
 
-`.env.local` を作成する（`env.sample` をコピーして編集）:
+`.env.local` を作成する:
 
 ```env
 DATABASE_URL=postgres://todo_user:todo_pass@localhost:5432/todo_app
@@ -90,6 +109,7 @@ INTERNAL_API_BASE_URL=http://localhost:3000
 - `DATABASE_URL` のホスト名はローカル実行時は `localhost`、Compose 内の app コンテナからは `db`
 - `BETTER_AUTH_SECRET` は `openssl rand -base64 32` で生成した値を使う
 - `INTERNAL_API_BASE_URL` は SSR で Next.js の API を呼ぶための絶対 URL（SSR はサーバー上で動くため相対 URL 不可）
+- `.env.local` はコミットしない（`create-next-app` が作る `.gitignore` は `.env*` を除外している）。値を入れないひな型を `.env.sample` として置く場合は、`.gitignore` に `!.env.sample` を足す
 
 ---
 
@@ -109,6 +129,7 @@ export const pool = new Pool({
 
 ```ts
 import { betterAuth } from "better-auth";
+import { nextCookies } from "better-auth/next-js";
 
 import { pool } from "@/lib/db";
 
@@ -117,8 +138,11 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
   },
+  plugins: [nextCookies()], // 必ず plugins の最後に置く
 });
 ```
+
+`nextCookies()` は、Server Action から `auth.api.signInEmail` などを呼んだときに Cookie をセットするためのプラグイン。クライアントの `authClient` からしか呼ばない場合は無くても動くが、入れておくと Server Action に切り替えたときに困らない。
 
 `src/lib/session.ts`（サーバー側でセッションを取得するユーティリティ）:
 
@@ -152,16 +176,21 @@ export const { GET, POST } = toNextJsHandler(auth);
 ## ステップ 7: Better Auth のテーブルを作成する
 
 ```bash
-pnpm dlx @better-auth/cli migrate
+pnpm dlx auth@latest migrate --yes
 ```
 
-実行前に PostgreSQL コンテナが起動していることを確認する。
+- Better Auth の CLI は `auth` パッケージになった。以前の `@better-auth/cli` は 1.4 系で更新が止まっているので使わない。
+- `--yes` は確認の質問を省く。エージェントや CI から実行するときに付ける。
+- CLI は `src/lib/auth.ts` を読み込み、`.env.local` の `DATABASE_URL` を使う。実行前に PostgreSQL コンテナが起動していることを確認する。
+- プラグインを足すなどして Better Auth の設定を変えたら、もう一度実行する。
 
 テーブル確認:
 
 ```bash
 docker compose exec db psql -U todo_user -d todo_app -c '\dt'
 ```
+
+`user` / `session` / `account` / `verification` の4つが作られていれば成功。
 
 ---
 
@@ -183,16 +212,19 @@ export const { signIn, signOut, signUp, useSession, getSession } = authClient;
 `sql/init/001_create_todos.sql` を作成して管理する:
 
 ```sql
-create extension if not exists pgcrypto;
-
-create table todos (
-  id uuid primary key default gen_random_uuid(),
-  user_id text not null,
+create table if not exists todos (
+  id uuid primary key default uuidv7(),
+  user_id text not null references "user" (id) on delete cascade,
   title text not null,
   completed boolean not null default false,
   created_at timestamptz not null default now()
 );
+
+create index if not exists todos_user_id_created_at_idx on todos (user_id, created_at desc);
 ```
+
+- `uuidv7()` は PostgreSQL 18 で追加された、時刻順に並ぶ UUID。17 以下では `gen_random_uuid()` を使う（13 以降は標準で入っており、`pgcrypto` 拡張は要らない）。
+- `user_id` は Better Auth の `user` テーブルを参照する。`user` は予約語なので二重引用符で囲む。Better Auth のテーブルを先に作っておくこと（ステップ 7）。
 
 実行:
 
@@ -260,6 +292,24 @@ export async function listTodosForCurrentUser() {
 }
 ```
 
+### ページの保護
+
+認証が必要なページは、ページ（Server Component）か Route Handler の中で `getCurrentSession()` を呼んで確かめる。
+
+```tsx
+import { redirect } from "next/navigation";
+
+import { getCurrentSession } from "@/lib/session";
+
+export default async function TodosPage() {
+  const session = await getCurrentSession();
+  if (!session) redirect("/sign-in");
+  // ...
+}
+```
+
+Next.js 16 では `middleware.ts` が `proxy.ts` に変わった（関数名も `proxy`）。`proxy.ts` で Cookie の有無だけを見てリダイレクトする方法は、未ログインの利用者を早めに振り分けるためのもので、認可の代わりにはならない。データを返す場所では必ずセッションを確かめる。
+
 ---
 
 ## ステップ 11: アプリを Docker 化する
@@ -278,36 +328,55 @@ const nextConfig: NextConfig = {
 export default nextConfig;
 ```
 
+`.dockerignore`（必ず作る。無いとホストの `node_modules` と `.env.local` がイメージに入る）:
+
+```
+node_modules
+.next
+.git
+.env*
+Dockerfile
+docker-compose*.yaml
+README.md
+```
+
 `Dockerfile`:
 
 ```dockerfile
-FROM node:22-alpine AS base
+FROM node:24-alpine AS base
 WORKDIR /app
-ENV PNPM_HOME="/pnpm"
-ENV PATH="$PNPM_HOME:$PATH"
-RUN corepack enable
+RUN corepack enable pnpm
 
 FROM base AS deps
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml* .npmrc* ./
 RUN pnpm install --frozen-lockfile
 
 FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+ENV NODE_ENV=production
 RUN pnpm build
 
-FROM node:22-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
+ENV HOSTNAME="0.0.0.0"
 
-COPY --from=builder /app/public ./public
-COPY --from=builder /app/.next/standalone ./
-COPY --from=builder /app/.next/static ./.next/static
+COPY --from=builder --chown=node:node /app/public ./public
+COPY --from=builder --chown=node:node /app/.next/standalone ./
+COPY --from=builder --chown=node:node /app/.next/static ./.next/static
 
+USER node
 EXPOSE 3000
 CMD ["node", "server.js"]
 ```
+
+- ベースイメージは Node.js 24（LTS）。`corepack enable pnpm` は、`package.json` の `packageManager` に書かれた版の pnpm を使う。
+- Node.js 25 以降のイメージには Corepack が入っていない。26 以降を使う場合は `RUN corepack enable pnpm` を `RUN npm install -g pnpm@<packageManager と同じ版>` に替える。
+- `HOSTNAME="0.0.0.0"` を指定しないと、コンテナの外からつながらないことがある。
+- 実行は root ではなく `node` ユーザーで行う。
+- `NEXT_PUBLIC_` で始まる環境変数はビルド時に埋め込まれる。使う場合は `builder` ステージに `ARG` / `ENV` で渡す。`DATABASE_URL` や `BETTER_AUTH_SECRET` は実行時に渡すもので、イメージには入れない。
 
 ---
 
@@ -326,14 +395,14 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://todo_user:todo_pass@db:5432/todo_app
-      BETTER_AUTH_SECRET: replace-with-a-long-random-string
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET を設定してください}
       BETTER_AUTH_URL: http://localhost:3000
       INTERNAL_API_BASE_URL: http://app:3000
     ports:
       - "3000:3000"
 
   db:
-    image: postgres:16
+    image: postgres:18
     container_name: todo-postgres
     restart: unless-stopped
     environment:
@@ -343,7 +412,7 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U todo_user -d todo_app"]
       interval: 5s
@@ -357,26 +426,41 @@ volumes:
 起動:
 
 ```bash
-docker compose up --build
+docker compose --env-file .env.local up --build
 ```
 
+`--env-file .env.local` は、Compose ファイルの `${BETTER_AUTH_SECRET}` に `.env.local` の値を入れるための指定。秘密の値を Compose ファイルに直接書かない。
+
 ブラウザで確認: `http://localhost:3000`
+
+コマンドで確認する場合:
+
+```bash
+curl -i -X POST http://localhost:3000/api/auth/sign-up/email \
+  -H 'Content-Type: application/json' \
+  -H 'Origin: http://localhost:3000' \
+  -d '{"name":"Test User","email":"test@example.com","password":"correct-horse-battery"}'
+```
+
+`200` と `set-cookie: better-auth.session_token=...` が返れば、アプリから DB までつながっている。
 
 ---
 
 ## 開発時のクイックスタート
 
 ```bash
-docker compose up -d db              # PostgreSQL だけ起動
+docker compose up -d --wait db           # PostgreSQL だけ起動
 pnpm install
-pnpm dlx @better-auth/cli migrate    # Better Auth テーブル作成
-pnpm dev                             # 開発サーバー起動（package.json の dev スクリプトに TZ=Etc/UTC が設定済み）
+pnpm dlx auth@latest migrate --yes       # Better Auth テーブル作成
+pnpm dev                                 # 開発サーバー起動
 ```
+
+日時をサーバーとクライアントで揃えたい場合は、`package.json` の `dev` スクリプトを `TZ=Etc/UTC next dev` にする。
 
 app + db をまとめて起動する場合:
 
 ```bash
-docker compose up --build
+docker compose --env-file .env.local up --build
 ```
 
 ---
@@ -386,5 +470,8 @@ docker compose up --build
 - Better Auth Installation: <https://better-auth.com/docs/installation>
 - Better Auth Next.js Integration: <https://better-auth.com/docs/integrations/next>
 - Better Auth PostgreSQL: <https://better-auth.com/docs/adapters/postgresql>
-- Next.js Docker Docs: <https://nextjs.org/docs/app/building-your-application/deploying#docker-image>
+- Better Auth CLI: <https://better-auth.com/docs/concepts/cli>
+- Next.js Deploying (Docker): <https://nextjs.org/docs/app/getting-started/deploying>
 - Next.js `output: "standalone"`: <https://nextjs.org/docs/app/api-reference/config/next-config-js/output>
+- Next.js 公式の Docker 例: <https://github.com/vercel/next.js/tree/canary/examples/with-docker>
+- PostgreSQL 公式イメージ（`PGDATA` とボリューム）: <https://hub.docker.com/_/postgres>

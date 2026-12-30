@@ -4,7 +4,7 @@ description: Next.js + Better Auth + PostgreSQL を Docker で構築し、Cloud 
 license: "MIT"
 metadata:
   author: "shohei"
-  version: "1.0.0"
+  version: "2.0.0"
 ---
 
 # Next.js + Better Auth + PostgreSQL + Docker
@@ -13,11 +13,23 @@ Next.js App Router + Better Auth + PostgreSQL を Docker で構築し、Cloud Ru
 
 ## 対象スタック
 
-- **フレームワーク**: Next.js (App Router, TypeScript)
-- **認証**: Better Auth
-- **DB**: PostgreSQL 16
+2026年12月時点で動作を確認した組み合わせ。
+
+- **フレームワーク**: Next.js 16（App Router, TypeScript）
+- **認証**: Better Auth 1.7
+- **DB**: PostgreSQL 18
+- **ランタイム**: Node.js 24（LTS）
 - **パッケージマネージャ**: pnpm
 - **インフラ**: Docker / Docker Compose、Google Cloud Run、Cloud SQL、Secret Manager
+
+既存のプロジェクトに適用する場合は、そのプロジェクトの `package.json` と `docker-compose.yaml` にあるバージョンを優先する。メジャーバージョンが違うと変わる点:
+
+| 項目 | 変わる点 |
+| ---- | -------- |
+| PostgreSQL 17 以下 | Docker のボリュームのマウント先が `/var/lib/postgresql/data`（18 以上は `/var/lib/postgresql`）。`uuidv7()` は使えない |
+| Better Auth の CLI | `pnpm dlx auth@latest migrate`。旧 `@better-auth/cli` は更新が止まっている |
+| Next.js 15 以下 | リクエストの前処理は `middleware.ts`（16 では `proxy.ts`） |
+| Node.js 25 以降のイメージ | Corepack が同梱されていない。pnpm は `npm install -g pnpm` で入れる |
 
 ## 参照ドキュメント
 
