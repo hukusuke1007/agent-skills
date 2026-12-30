@@ -5,18 +5,27 @@
   python compress_images.py 画像1 画像2 ... [--format jpg|png] [--max-size 1920] [--quality 85]
 """
 
+from __future__ import annotations
+
 import argparse
 import os
 import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
-from PIL import Image
+from PIL import Image, ImageOps
 
 project_root = Path.cwd()
 load_dotenv(dotenv_path=project_root / ".env")
 
-OUTPUT_DIR = os.getenv("IMAGE_COMPRESS_OUTPUT_PATH", "")
+DEFAULT_OUTPUT_DIR = "images/compressed"
+OUTPUT_DIR = os.getenv("IMAGE_COMPRESS_OUTPUT_PATH", DEFAULT_OUTPUT_DIR)
+
+# PNG で保存できるモード。これ以外（CMYK など）は RGB に変換して保存する
+PNG_MODES = ("1", "L", "LA", "I", "I;16", "P", "RGB", "RGBA")
+# カラープロファイルを引き継ぐモード。RGB に変換する CMYK などは、
+# 変換後のデータと合わないので引き継がない
+ICC_MODES = ("RGB", "RGBA", "P")
 
 parser = argparse.ArgumentParser(description="画像圧縮・リサイズ")
 parser.add_argument("images", nargs="+", help="入力画像パス（複数指定可）")
@@ -82,6 +91,10 @@ for index, image_path_str in enumerate(args.images, start=1):
     try:
         img = Image.open(input_path)
         img.load()
+        icc_profile = img.info.get("icc_profile") if img.mode in ICC_MODES else None
+        # スマホの写真は向きを EXIF に持つ。保存時に EXIF は残さないので、
+        # 先に画素を回転しておかないと横倒しで出力される
+        img = ImageOps.exif_transpose(img)
     except Exception as e:
         print(f"エラー: 画像を開けませんでした: {input_path} ({e})", file=sys.stderr)
         failed.append(str(input_path))
@@ -91,28 +104,32 @@ for index, image_path_str in enumerate(args.images, start=1):
     original_dims = img.size
 
     if max(img.size) > args.max_size:
-        img.thumbnail((args.max_size, args.max_size), Image.LANCZOS)
+        img.thumbnail((args.max_size, args.max_size), Image.Resampling.LANCZOS)
 
     ext = resolve_ext(input_path, args.format)
     output_path = resolve_output_path(output_dir, input_path.stem, ext)
+    save_options = {"icc_profile": icc_profile} if icc_profile else {}
 
     try:
         if ext == "jpg":
             rgb = flatten_to_rgb(img)
-            rgb.save(output_path, format="JPEG", quality=args.quality, optimize=True, progressive=True)
+            rgb.save(
+                output_path, format="JPEG", quality=args.quality, optimize=True, progressive=True, **save_options
+            )
         else:  # png
-            img.save(output_path, format="PNG", optimize=True)
+            png = img if img.mode in PNG_MODES else img.convert("RGB")
+            png.save(output_path, format="PNG", optimize=True, **save_options)
     except Exception as e:
         print(f"エラー: 保存に失敗: {input_path} ({e})", file=sys.stderr)
         failed.append(str(input_path))
         continue
 
     new_size = output_path.stat().st_size
-    ratio = (1 - new_size / original_size) * 100 if original_size else 0.0
+    change = (new_size / original_size - 1) * 100 if original_size else 0.0
     print(
         f"[OK] {input_path.name} "
         f"{original_dims[0]}x{original_dims[1]} ({original_size/1024:.1f}KB) "
-        f"-> {img.size[0]}x{img.size[1]} ({new_size/1024:.1f}KB, -{ratio:.1f}%) "
+        f"-> {img.size[0]}x{img.size[1]} ({new_size/1024:.1f}KB, {change:+.1f}%) "
         f"=> {output_path}"
     )
     success_count += 1
